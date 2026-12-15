@@ -15,3 +15,6 @@ pnpm-debug.log*
 
 # macOS-specific files
 .DS_Store
+
+# song data and audio written by scripts/generate_song.py
+public/*/generated/
