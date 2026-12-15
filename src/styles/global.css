@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+@font-face {
+	font-family: 'Bricolage Grotesque';
+	src: url('/fonts/bricolage-grotesque.woff2') format('woff2');
+	font-weight: 200 800;
+	font-display: swap;
+}
+
+@theme {
+	--font-sans: 'Bricolage Grotesque', sans-serif;
+	--color-ink: #142239;
+	--color-muted: #425168;
+	--color-mist: #e8eff3;
+	--color-porcelain: #fcfdfe;
+	--color-cobalt: #244ee8;
+	--color-signal: #d1ff74;
+
+	--breakpoint-*: initial;
+	--breakpoint-xs: 381px;
+	--breakpoint-md: 760px;
+	--breakpoint-lg: 1081px;
+}

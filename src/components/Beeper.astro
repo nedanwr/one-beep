@@ -1,0 +1,170 @@
+<div class="instrument @container">
+	<div class="case grid -rotate-5 grid-cols-[1fr_16%] gap-[5cqw] rounded-[7cqw] p-[6cqw]">
+		<div class="screen rounded-[3.2cqw] border-[1.25cqw] border-[#101c34] px-[3cqw] pt-[2.5cqw] pb-[2cqw] text-signal">
+			<svg class="h-[21cqw] w-full drop-shadow-[0_0_.7cqw_#afff4f75]" viewBox="0 0 720 210" preserveAspectRatio="none" aria-hidden="true">
+				<path id="wave" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+			</svg>
+			<div class="mt-[1.2cqw] flex justify-between text-[max(12px,3.3cqw)] font-[550] tracking-[.01em] tabular-nums">
+				<output for="pitch" id="frequency" aria-live="off"></output>
+				<span>85.33 ms</span>
+			</div>
+		</div>
+		<div class="speaker h-[30.8cqw] self-center" aria-hidden="true"></div>
+		<div class="col-span-full grid grid-cols-[1fr_40%] items-center gap-[7cqw] px-[.6cqw] pb-[1cqw]">
+			<label class="grid text-center text-[max(15px,3.85cqw)] font-[630] text-porcelain">
+				<span class="-mb-[1.2cqw] flex items-center justify-between">Pitch</span>
+				<input class="h-[max(44px,11cqw)] w-full cursor-pointer appearance-none" type="range" id="pitch" min="7" max="39" value="14" />
+			</label>
+			<button
+				type="button"
+				class="flex h-[max(44px,13cqw)] cursor-pointer items-center justify-center gap-[1.5cqw] rounded-[3.1cqw]
+					text-[max(15px,4.45cqw)] font-[750] tracking-tight text-ink hover:brightness-106 active:translate-y-[1cqw]"
+			>
+				<svg class="w-[.85em]" viewBox="0 0 22 24" aria-hidden="true"><path fill="currentColor" d="M2 4Q2 0 6 2L20 10Q23 12 20 14L6 22Q2 24 2 20Z" /></svg>
+				Play beep
+			</button>
+		</div>
+	</div>
+	<p class="mt-[10cqw] empty:hidden" role="status"></p>
+</div>
+
+<script>
+	const pitch = document.querySelector<HTMLInputElement>('#pitch')!;
+	const frequency = document.querySelector<HTMLOutputElement>('#frequency')!;
+	const wave = document.querySelector<SVGPathElement>('#wave')!;
+	const play = document.querySelector<HTMLButtonElement>('.instrument button')!;
+	const message = document.querySelector<HTMLElement>('.instrument [role=status]')!;
+	const rate = 48000;
+	const samples = new Float32Array(4096);
+	let audio: AudioContext | undefined;
+
+	function tune() {
+		// Each pitch fits a half-integer number of cycles into one sine window.
+		const cycles = pitch.valueAsNumber + 0.5;
+		frequency.value = (cycles * rate / samples.length).toFixed(1) + ' Hz';
+		pitch.setAttribute('aria-valuetext', frequency.value);
+		for (let i = 0; i < samples.length; i++) {
+			const t = (i + 0.5) / samples.length;
+			samples[i] = Math.sin(Math.PI * t) * Math.cos(2 * Math.PI * cycles * (t + 0.25));
+		}
+
+		let path = 'M0 105';
+		for (let x = 1; x < 720; x++) {
+			const y = 105 - 99 * samples[Math.round(x * samples.length / 720)];
+			path += `L${x} ${y.toFixed(1)}`;
+		}
+		wave.setAttribute('d', path + 'L720 105');
+	}
+
+	async function beep() {
+		if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+			wave.animate([{ opacity: 0.35 }, { opacity: 1 }], 260);
+		}
+		try {
+			audio ??= new AudioContext();
+			const buffer = audio.createBuffer(1, samples.length, rate);
+			const channel = buffer.getChannelData(0);
+			for (let i = 0; i < samples.length; i++) channel[i] = samples[i] * 0.18;
+			const source = audio.createBufferSource();
+			source.buffer = buffer;
+			source.connect(audio.destination);
+			if (audio.state !== 'running') await audio.resume();
+			source.start();
+			message.textContent = '';
+		} catch {
+			message.textContent = 'Sound is unavailable. Move the pitch slider to see the wave change.';
+		}
+	}
+
+	tune();
+	pitch.addEventListener('input', tune);
+	pitch.addEventListener('change', beep);
+	play.addEventListener('click', beep);
+</script>
+
+<style>
+	.case {
+		background:
+			linear-gradient(145deg, #5480ff, var(--color-cobalt) 44%, #153ece),
+			url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' width='180' height='180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.95' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.24'/%3E%3C/svg%3E");
+		background-blend-mode: overlay, normal;
+		background-color: #808080;
+		box-shadow:
+			inset .25cqw .4cqw .45cqw #a7caff9c,
+			inset -.25cqw -.55cqw .55cqw #00268b85,
+			0 .6cqw #123bb2,
+			0 .9cqw #09247c,
+			0 2cqw #12369e,
+			0 2.2cqw .3cqw #072170,
+			0 3cqw 2cqw -.7cqw #071b536e,
+			0 6cqw 7cqw -2cqw #18376355;
+	}
+
+	.screen {
+		background:
+			linear-gradient(125deg, #c8f8ff0f, transparent 50%),
+			linear-gradient(#8bccc014 1px, transparent 1px) center / 100% 4cqw,
+			linear-gradient(90deg, #8bccc014 1px, transparent 1px) center / 4cqw 100%,
+			#122932;
+		box-shadow: 0 -.4cqw .3cqw #0e2b90, 0 .45cqw .3cqw #8eb2ffab,
+			inset 0 1cqw 2cqw #080c1ec7;
+	}
+
+	.speaker {
+		background: radial-gradient(closest-side, #09194d 44%, #102a8f 52%, transparent 65%) center / 2.8cqw 2.8cqw;
+		filter: drop-shadow(0 .21cqw .1cqw #779cff);
+		background-repeat: round;
+	}
+
+	label span::before, label span::after {
+		content: '';
+		width: 2.5cqw;
+		height: 2.5cqw;
+		background: linear-gradient(white, white) center / 100% .46cqw no-repeat;
+	}
+
+	label span::after {
+		background: linear-gradient(white, white) center / 100% .46cqw no-repeat,
+			linear-gradient(white, white) center / .46cqw 100% no-repeat;
+	}
+
+	input {
+		--cap: linear-gradient(to right, #edf0f6 44%, #172862 44% 56%, #edf0f6 56%);
+		--depth: inset 0 .6cqw .2cqw white, inset 0 -.4cqw .4cqw #cdd1de,
+			0 .7cqw #afb8d3, 0 1cqw #888fad, 0 1.4cqw 1cqw #04173cad;
+		background:
+			linear-gradient(#0b1d5c, #102975) center / 100% 1.75cqw no-repeat,
+			linear-gradient(#678dff, #678dff) center / 100% 2.25cqw no-repeat,
+			repeating-linear-gradient(to right, #b4cdff 0 .28cqw, transparent .28cqw 6.25%) center / 92% 5.4cqw no-repeat;
+	}
+
+	input::-webkit-slider-thumb {
+		appearance: none;
+		width: 6.2cqw;
+		height: 9.3cqw;
+		border-radius: 1.2cqw;
+		background: var(--cap);
+		box-shadow: var(--depth);
+	}
+
+	input::-moz-range-thumb {
+		width: 6.2cqw;
+		height: 9.3cqw;
+		border: none;
+		border-radius: 1.2cqw;
+		background: var(--cap);
+		box-shadow: var(--depth);
+	}
+
+	button {
+		background: linear-gradient(#ffde5e, #ffd447);
+		box-shadow: inset 0 .5cqw .35cqw #fff4ad, 0 1.05cqw #d99815,
+			0 1.4cqw #a4670a, 0 .9cqw 0 1cqw #0c2476, 0 2.4cqw 1.6cqw #0e216a9e;
+	}
+
+	button:active {
+		box-shadow: inset 0 .5cqw .35cqw #fff4ad, 0 .35cqw #d99815, 0 0 0 1cqw #0c2476;
+	}
+
+	:focus-visible { outline: .7cqw solid white; outline-offset: 1.8cqw; }
+</style>
