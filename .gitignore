@@ -2,6 +2,8 @@
 dist/
 # generated types
 .astro/
+# wrangler state
+.wrangler/
 
 # dependencies
 node_modules/
@@ -15,3 +17,6 @@ pnpm-debug.log*
 
 # macOS-specific files
 .DS_Store
+
+# song data and audio written by scripts/generate_song.py
+public/*/generated/

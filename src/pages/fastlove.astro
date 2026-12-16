@@ -1,0 +1,52 @@
+---
+import { existsSync } from 'node:fs';
+import '../styles/fastlove.css';
+
+if (!existsSync('public/fastlove/generated/data.json')) {
+	throw new Error('Fastlove assets are missing. Generate them first, as described in README.md.');
+}
+---
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fastlove, Pt. 1 — George Michael, rebuilt from a beep</title>
+<link rel="canonical" href={new URL('/fastlove/', Astro.site)}>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fastlove/title.woff2" as="font" type="font/woff2" crossorigin>
+</head>
+<body>
+<main>
+  <header>
+    <div class="credit"><h1>fastlove<small>Pt. 1</small></h1><strong>George Michael</strong></div>
+    <a href="/"><span aria-hidden="true">←</span> One Beep</a>
+    <button id="source" aria-label="About this recording"><i class="disc"></i><span>Stereo <b id="duration"></b></span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9.5"/><path d="M12 10v7M12 6.5v2"/></svg>
+    </button>
+  </header>
+  <div id="visual"><canvas role="img"></canvas></div>
+  <section aria-live="polite">
+    <div><h2 id="headline">One beep</h2><p id="caption">Loading the reconstructed audio…</p></div>
+    <dl id="stats"></dl>
+  </section>
+  <footer inert>
+    <div id="controls">
+      <button id="prev" aria-label="Previous step" title="Previous step (←)"><svg viewBox="0 0 24 24"><path d="M3 4h3v16H3zm17 0L7 12l13 8z"/></svg></button>
+      <button id="play" aria-label="Play" title="Play or pause (Space)" disabled><svg viewBox="0 0 24 24"><path d="M6 3v18l15-9z"/></svg></button>
+      <button id="next" aria-label="Next step" title="Next step (→)"><svg viewBox="0 0 24 24"><path d="M18 4h3v16h-3zM4 4v16l13-8z"/></svg></button>
+    </div>
+    <nav aria-label="Chapters"></nav>
+    <button id="mute" aria-pressed="false" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path id="sound" fill="none" stroke="currentColor" stroke-width="2" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+  </footer>
+</main>
+<dialog aria-labelledby="about">
+  <form method="dialog"><button aria-label="Close">×</button></form>
+  <h2 id="about">From beep to song</h2>
+  <p id="detail"></p><p id="format"></p><p id="comparison"></p>
+  <p>Use the left and right arrows to step through the sounds. Press Space to play or pause. Click or drag left to right across the final disc to seek through the song.</p>
+</dialog>
+<script>import '../scripts/fastlove.js';</script>
+</body>
+</html>

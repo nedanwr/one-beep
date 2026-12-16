@@ -1,0 +1,71 @@
+---
+import { existsSync } from 'node:fs';
+import '../styles/crazy-train.css';
+
+if (!existsSync('public/crazy-train/generated/data.json')) {
+	throw new Error('Crazy Train assets are missing. Generate them first, as described in README.md.');
+}
+---
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crazy Train — Ozzy Osbourne, rebuilt from a beep</title>
+<link rel="canonical" href={new URL('/crazy-train/', Astro.site)}>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/crazy-train/pirata.ttf" as="font" type="font/ttf" crossorigin>
+</head>
+<body>
+<main inert>
+  <header>
+    <button class="ear" aria-label="Mute left channel" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path class="sound" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+      <span>Left</span><i></i>
+    </button>
+    <div class="credit"><strong>Ozzy Osbourne</strong><h1>Crazy Train</h1></div>
+    <button class="ear" aria-label="Mute right channel" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path class="sound" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+      <span>Right</span><i></i>
+    </button>
+  </header>
+  <div id="art"><canvas role="img"></canvas></div>
+  <div id="timeline" hidden>
+    <time></time>
+    <div id="rail"><input type="range" aria-label="Song position" min="0" value="0" step="0.001"></div>
+    <time></time>
+    <button id="solo" aria-label="Play from guitar solo" title="Play from guitar solo (1:45)">
+      <svg viewBox="0 0 24 24"><path d="M2 5v14l10-7zM12 5v14l10-7z"/></svg>Guitar solo
+    </button>
+  </div>
+  <dl></dl>
+  <section>
+    <div aria-live="polite" aria-atomic="true">
+      <h2></h2>
+      <p>Loading the rebuilt audio…</p>
+    </div>
+    <div id="transport">
+      <button id="prev" aria-label="Previous step" title="Previous step (←)"><svg viewBox="0 0 24 24"><path d="M3 4h3v16H3zm17 0L7 12l13 8z"/></svg></button>
+      <button id="play" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24"><path d="M6 3v18l15-9z"/></svg></button>
+      <button id="next" aria-label="Next step" title="Next step (→)"><svg viewBox="0 0 24 24"><path d="M18 4h3v16h-3zM4 4v16l13-8z"/></svg></button>
+    </div>
+  </section>
+  <footer>
+    <a href="/" aria-label="All songs" title="All songs"><svg viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></svg></a>
+    <nav aria-label="Chapters"></nav>
+    <button id="info" aria-label="How it works" title="How it works"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11 10h2v7h-2zm0-4h2v2h-2z"/></svg></button>
+  </footer>
+</main>
+<dialog aria-labelledby="method">
+  <form method="dialog"><button aria-label="Close">×</button></form>
+  <h2 id="method">How it works</h2>
+  <p>Each beep is a sine wave that fades in and out over 85.33 ms. Change its pitch, its size or which way it swings first.</p>
+  <p>Every 42.67 ms, we measured the signed level of 2,048 pitches in each channel of the recording. We added those beeps together, overlapping each slice halfway with the next.</p>
+  <p id="proof"></p>
+  <p>In the riff, time runs toward you and pitch rises outwards. The stereo plots compare each sample with the same channel 0.25 ms earlier. We picked the four seconds with the largest root mean square difference between channels, checking each whole-second start.</p>
+  <p>Use ← and → to change steps and Space to play or pause. Use Enter on a channel to mute it. On the last step, drag the slider or focus it and use the arrows to seek.</p>
+</dialog>
+<script>import '../scripts/crazy-train.js';</script>
+</body>
+</html>
