@@ -81,6 +81,52 @@ import Beeper from '../components/Beeper.astro';
 							</span>
 						</a>
 					</li>
+					<li>
+						<a
+							href="/let-it-happen/"
+							class="group grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-3.5 rounded-[22px] bg-porcelain p-4
+								focus-visible:outline-4 focus-visible:outline-offset-5 focus-visible:outline-cobalt
+								xs:gap-x-4 md:flex md:gap-[2.4vw] md:p-5
+								lg:gap-[clamp(24px,3vw,44px)] lg:py-6.5 lg:pr-9 lg:pl-7"
+						>
+							<div class="relative h-[1em] w-[1.34em] flex-none text-[clamp(60px,17vw,84px)]
+								md:text-[clamp(84px,8.4vw,112px)]" aria-hidden="true">
+								<svg class="poster" viewBox="0 0 134 100" preserveAspectRatio="none" stroke="#36152b" stroke-width="1.2">
+									<path fill="#ffad48" d="M0 46q17-16 34-6t34-6 34 4 32-10v72H0z" />
+									<path fill="#ff551e" d="M0 58q17-14 34-4t34-4 34 4 32-8v54H0z" />
+									<path fill="#f02353" d="M0 70q17-12 34-4t34-6 34 8 32-8v40H0z" />
+									<path fill="#b72962" d="M0 80q17-8 34-2t34-6 34 8 32-6v26H0z" />
+									<path fill="#36152b" d="M0 90q17-6 34-2t34-2 34 4 32-4v14H0z" />
+								</svg>
+							</div>
+							<div class="flex-1 text-[15px] text-muted xs:text-[clamp(17px,1.55vw,21px)]">
+								<h3 class="mb-[.12em] text-[clamp(21px,5.5vw,29px)] font-bold tracking-[-.02em] text-ink
+									md:text-[clamp(25px,2.5vw,34px)]">
+									Let It Happen
+								</h3>
+								Tame Impala
+							</div>
+							<div class="col-span-full flex items-center justify-between gap-[.5em] text-[15px] font-[520] xs:text-[clamp(16px,1.3vw,18px)]
+								md:flex-col md:items-start lg:flex-row lg:items-center lg:gap-[clamp(20px,2.7vw,36px)]">
+								<span class="flex items-center gap-[.5em]">
+									<svg class="w-[1.17em] fill-none stroke-current stroke-2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true">
+										<path d="M2 10v4m5-8v12m5-16v20m5-15v10m5-7v4" />
+									</svg>
+									45,203,456 beeps
+								</span>
+								<span class="flex items-center gap-[.5em]">
+									<svg class="w-[1.17em] fill-none stroke-current stroke-2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true">
+										<circle cx="12" cy="12" r="9.5" /><path d="M12 6.5v6l4 2" />
+									</svg>
+									<time datetime="PT7M50S">7:50</time>
+								</span>
+							</div>
+							<span class="col-span-full rounded-full bg-ink p-[.72em] text-center text-[clamp(17px,1.38vw,19px)] font-[650] text-porcelain
+								group-hover:bg-cobalt group-focus-visible:bg-cobalt md:px-[1.4em] md:py-[.85em]">
+								Open song
+							</span>
+						</a>
+					</li>
 				</ul>
 			</section>
 		</main>
@@ -88,7 +134,7 @@ import Beeper from '../components/Beeper.astro';
 </html>
 
 <style>
-	.disc, .sleeve {
+	.disc, .sleeve, .poster {
 		position: absolute;
 		height: 100%;
 		aspect-ratio: 1;
@@ -117,5 +163,13 @@ import Beeper from '../components/Beeper.astro';
 			repeating-linear-gradient(-31deg, transparent 0 2%, #14206f44 2% 2.6%),
 			radial-gradient(ellipse 82% 9% at 45% 62%, #fff, #b1f7ff 24%, #4c72fc 55%, transparent),
 			linear-gradient(152deg, #0c1a46 20%, #233683 36%, #536ff0 42%, #0a388e 46%, #6ebdff 51%, #fff 54%, #f479eb 56%, #701d7a 61%, #192771 67%, #090e32 84%);
+	}
+
+	.poster {
+		left: 0;
+		width: 100%;
+		border-radius: 4%;
+		background: #ffedb7;
+		box-shadow: 0 2px 4px #14223942;
 	}
 </style>

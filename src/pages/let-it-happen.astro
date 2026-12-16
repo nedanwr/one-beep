@@ -1,0 +1,83 @@
+---
+import { existsSync } from 'node:fs';
+import '../styles/let-it-happen.css';
+
+if (!existsSync('public/let-it-happen/generated/data.json')) {
+	throw new Error('Let It Happen assets are missing. Generate them first, as described in README.md.');
+}
+---
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Let It Happen — Tame Impala, rebuilt from a beep</title>
+<link rel="canonical" href={new URL('/let-it-happen/', Astro.site)}>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/let-it-happen/shrikhand.ttf" as="font" type="font/ttf" crossorigin>
+</head>
+<body>
+<main>
+  <header>
+    <div class="left">
+      <button id="about" aria-label="How it works">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.5v.25" stroke-width="2.4"/></svg>
+        <span>How it works</span>
+      </button>
+      <a href="/" aria-label="One Beep">
+        <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+        <span>One Beep</span>
+      </a>
+    </div>
+    <div class="title">
+      <strong>Tame Impala</strong>
+      <h1>Let It Happen</h1>
+    </div>
+    <div class="right">
+      <button id="mute" aria-label="Mute" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z" fill="currentColor"/><path id="sound" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+      </button>
+      <button id="skip" aria-label="Skip to full song"><span>Full song</span>
+        <svg viewBox="0 0 24 24"><path d="M5 5v14l11-7z" fill="currentColor"/><path stroke-width="2.7" d="M19 5v14"/></svg>
+      </button>
+    </div>
+  </header>
+  <div id="stage">
+    <canvas role="img"></canvas>
+    <div id="marker" hidden></div>
+  </div>
+  <div id="seek" hidden>
+    <time id="now"></time>
+    <input type="range" aria-label="Position in song" min="0" step="0.01" value="0">
+    <time id="end"></time>
+  </div>
+  <section aria-live="polite" aria-atomic="true">
+    <h2>One sine beep</h2>
+    <p id="copy">Loading the rebuilt audio…</p>
+  </section>
+  <div id="player" inert>
+    <button id="back" title="Previous step (←)" aria-label="Previous step">
+      <svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg>
+    </button>
+    <button id="play" title="Play or pause (Space)" aria-label="Play">
+      <svg viewBox="0 0 24 24"><path d="M6 4v16l14-8z" fill="currentColor"/></svg>
+      <span>Play</span>
+    </button>
+    <button id="forward" title="Next step (→)" aria-label="Next step">
+      <svg viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></svg>
+    </button>
+  </div>
+  <nav aria-label="Chapters" inert></nav>
+</main>
+<dialog aria-labelledby="method">
+  <form method="dialog"><button aria-label="Close"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button></form>
+  <h2 id="method">How it works</h2>
+  <p>Every sound here starts with a sine wave that fades in and out over 85.33 milliseconds. Change its pitch, scale it up or down, or flip it upside down.</p>
+  <p>We measured the signed level of 2,048 pitches in each ear every 42.67 milliseconds using a modified discrete cosine transform. We then added up the beeps, overlapping each slice halfway with the next.</p>
+  <p id="proof"></p>
+  <p>Press Space to play or pause. Use ← and → to step through the sounds, or to seek when the song slider has focus.</p>
+</dialog>
+<script>import '../scripts/let-it-happen.js';</script>
+</body>
+</html>
