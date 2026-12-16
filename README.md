@@ -8,6 +8,7 @@ Each song page's data and audio are generated from the original recording and ar
 
 ```sh
 python3 scripts/generate_song.py path/to/fastlove-pt1.mp3 fastlove
+python3 scripts/generate_song.py path/to/let-it-happen.mp3 let-it-happen
 ```
 
-This writes `public/fastlove/generated/` and prints the number of mismatching samples between the rebuild and the recording. Keep the recording itself out of the repo.
+Each command writes `public/<slug>/generated/` and prints the number of mismatching samples between the rebuild and the recording. Keep the recording itself out of the repo.

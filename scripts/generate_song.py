@@ -53,8 +53,7 @@ def magnitudes(values):
     # Quantise only the display data. Audio always uses the float64 coefficients.
     return np.clip(20*np.log10(np.maximum(values*np.sqrt(n/2), 1))*2, 0, 255).astype('u1')
 
-def prepare():
-    started = time.monotonic()
+def rebuild():
     raw = subprocess.check_output(['ffmpeg','-v','error','-i',str(recording),
                                    '-ar',str(rate),'-ac','2','-f','s16le','-'])
     source = np.frombuffer(raw, '<i2').reshape(-1,2)
@@ -65,6 +64,9 @@ def prepare():
     rebuilt = synthesise(coef,bank)[:len(source)]
     print('Beep bank and full sum',round(time.monotonic()-measured,3),'s',flush=True)
     diff = abs(rebuilt.astype(np.int32)-source)
+    return source, coef, bank, rebuilt, diff
+
+def fastlove(source, coef, bank, rebuilt, diff):
     parts = -(-rebuilt.nbytes//(largest-44))
     for i,part in enumerate(np.array_split(rebuilt,parts)):
         encode('full'+str(i),part)
@@ -139,13 +141,94 @@ def prepare():
           info['samples'],'samples',info['errors'],'mismatches, max error',info['maximum'],
           'prepared in',round(time.monotonic()-started,3),'s',flush=True)
 
+def let_it_happen(source, coef, bank, rebuilt, diff):
+    info = dict(seconds=len(source)/rate, slices=len(coef), beeps=coef.size,
+                samples=diff.size, mismatches=int(np.count_nonzero(diff)), maximum=int(diff.max()))
+    print(info,flush=True)
+    if info['maximum']:
+        raise ValueError('PCM mismatch')
+
+    clips = []
+
+    # Listen to the left channel of a single window, then the stereo phrase.
+    row = coef[685,0]
+    order = np.argsort(-abs(row))
+    info.update(moment=685*n/rate, pitch=(order[0]+.5)*rate/(2*n), waves=[])
+    for count in (1,2,8,n):
+        bins = order[:count]
+        tone = quantize(row[bins] @ bank[bins])
+        info['waves'].append(tone.tolist())
+        beat = np.zeros((round(.72*rate),2),dtype='<i2')
+        beat[:len(tone)] = tone[:,None]
+        clips.append(np.tile(beat,(4,1)))
+
+    def excerpt(pcm):
+        audio = pcm.copy()
+        fade = np.linspace(0,1,480)[:,None]
+        audio[:480] = quantize(audio[:480]*fade)
+        audio[-480:] = quantize(audio[-480:]*fade[::-1])
+        clips.append(audio)
+
+    edges = np.unique(np.geomspace(1,n+1,48).astype(int))-1
+    def terrain(levels):
+        power = np.sum(levels**2,axis=1)
+        bands = np.add.reduceat(power,edges[:-1],axis=1)
+        return np.clip(24*np.log10(1+bands),0,255).astype('u1')
+
+    start = round(28.18*rate/n)
+    phrase = coef[start:start+181]
+    ranked = np.argsort(-abs(phrase),axis=-1)
+    maps = []
+    for count in (1,8,64,n):
+        subset = np.zeros_like(phrase)
+        idx = ranked[...,:count]
+        np.put_along_axis(subset,idx,np.take_along_axis(phrase,idx,-1),-1)
+        excerpt(synthesise(subset,bank))
+        maps.append(terrain(subset))
+
+    # The three-beat recurrence peaks at a lag of 69,124 samples.
+    loop = round(230.26*rate)
+    period = 69124
+    repeats = 12
+    excerpt(rebuilt[loop:loop+period*repeats])
+    # Interpolate the measured bands at matching positions in the cycle.
+    times = loop + np.arange(repeats*34)*period/34
+    levels = terrain(coef[loop//n:(loop+period*repeats)//n+2])
+    grid = (np.arange(len(levels))+loop//n)*n
+    cycles = np.array([np.interp(times,grid,band) for band in levels.T]).T.astype('u1')
+    maps.append(cycles)
+    info.update(period=period/rate,loop=loop/rate,repeats=repeats,phrase=start*n/rate,
+                bands=len(edges)-1)
+
+    hop = rate//4
+    scan = np.zeros((49*hop,2))
+    fade = np.sin(np.pi*np.arange(2*hop)/(2*hop))**2
+    for i,pos in enumerate(np.linspace(0,len(rebuilt)-2*hop,48,dtype=int)):
+        scan[i*hop:(i+2)*hop] += rebuilt[pos:pos+2*hop]*fade[:,None]
+    clips.append(quantize(scan))
+    clips.append(rebuilt)
+    info['starts'] = (np.cumsum([0]+list(map(len,clips)))/rate).tolist()
+    # Short parts keep seeking quick, far below the host's file size limit.
+    journey = np.concatenate(clips)
+    chunk = 10*rate
+    for i in range(0,len(journey),chunk):
+        encode('journey'+str(i//chunk),journey[i:i+chunk])
+    info.update(chunk=chunk/rate,parts=-(-len(journey)//chunk))
+    track = np.concatenate([terrain(coef[i:i+256]) for i in range(0,len(coef),256)])
+    maps.append(track)
+    (target/'bands.bin').write_bytes(np.concatenate(maps).tobytes())
+    (target/'data.json').write_text(json.dumps(info))
+
+songs = {'fastlove':fastlove,'let-it-happen':let_it_happen}
+
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description="Rebuild a recording from one beep and write its song page's data and audio.")
     parser.add_argument('recording',type=Path)
-    parser.add_argument('slug',help='the song page URL, e.g. fastlove for /fastlove/')
+    parser.add_argument('slug',choices=songs,help='the song page URL, e.g. fastlove for /fastlove/')
     args = parser.parse_args()
     recording = args.recording
     target = Path(__file__).parent.parent/'public'/args.slug/'generated'
     target.mkdir(parents=True,exist_ok=True)
-    prepare()
+    started = time.monotonic()
+    songs[args.slug](*rebuild())
     print('Wrote',target,flush=True)
