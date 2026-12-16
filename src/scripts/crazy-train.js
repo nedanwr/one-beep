@@ -162,6 +162,7 @@ async function play(){
           const source=audio.createBufferSource()
           source.buffer=buffer
           source.connect(bus)
+          source.onended=()=>sources=sources.filter(s=>s!==source)
           source.start(begin,Math.max(0,offset-at))
           sources.push(source)
           end=start+next
@@ -322,7 +323,7 @@ async function init(){
   })
   jump(0)
   new ResizeObserver(resize).observe(canvas)
-  $('main').inert=false
+  $('header').inert=$('#transport').inert=$('nav').inert=false
 }
 
 const ivory='#fff0d6', fire='#ff521a', gold='#ffba66', grey='#cbbbad'

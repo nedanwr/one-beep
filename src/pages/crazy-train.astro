@@ -18,8 +18,8 @@ if (!existsSync('public/crazy-train/generated/data.json')) {
 <link rel="preload" href="/crazy-train/pirata.ttf" as="font" type="font/ttf" crossorigin>
 </head>
 <body>
-<main inert>
-  <header>
+<main>
+  <header inert>
     <button class="ear" aria-label="Mute left channel" aria-pressed="false">
       <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path class="sound" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg>
       <span>Left</span><i></i>
@@ -45,7 +45,7 @@ if (!existsSync('public/crazy-train/generated/data.json')) {
       <h2></h2>
       <p>Loading the rebuilt audio…</p>
     </div>
-    <div id="transport">
+    <div id="transport" inert>
       <button id="prev" aria-label="Previous step" title="Previous step (←)"><svg viewBox="0 0 24 24"><path d="M3 4h3v16H3zm17 0L7 12l13 8z"/></svg></button>
       <button id="play" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24"><path d="M6 3v18l15-9z"/></svg></button>
       <button id="next" aria-label="Next step" title="Next step (→)"><svg viewBox="0 0 24 24"><path d="M18 4h3v16h-3zM4 4v16l13-8z"/></svg></button>
@@ -53,7 +53,7 @@ if (!existsSync('public/crazy-train/generated/data.json')) {
   </section>
   <footer>
     <a href="/" aria-label="All songs" title="All songs"><svg viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></svg></a>
-    <nav aria-label="Chapters"></nav>
+    <nav aria-label="Chapters" inert></nav>
     <button id="info" aria-label="How it works" title="How it works"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11 10h2v7h-2zm0-4h2v2h-2z"/></svg></button>
   </footer>
 </main>
