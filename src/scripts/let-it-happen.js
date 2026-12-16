@@ -419,7 +419,7 @@ async function setup(){
   $('#play').onclick=toggle
   document.addEventListener('keydown',e=>{
     if($('dialog').open||e.metaKey||e.ctrlKey||e.altKey)return
-    if(e.code==='Space'){
+    if(e.code==='Space'&&!e.target.matches('button:focus-visible')){
       e.preventDefault()
       if(!e.repeat)toggle()
     }

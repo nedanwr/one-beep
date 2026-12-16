@@ -6,7 +6,17 @@ const clamp = x => Math.min(1,Math.max(0,x))
 const canvas = $('canvas'), g = canvas.getContext('2d')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const base = '/fastlove/generated/'
-const data = await fetch(base+'data.json').then(r=>r.json())
+function failed(error){
+  $('#caption').textContent='Audio could not load. Reload the page to try again.'
+  console.error(error)
+}
+const data = await fetch(base+'data.json').then(r=>{
+  if(!r.ok)throw Error('data.json '+r.status)
+  return r.json()
+}).catch(error=>{
+  failed(error)
+  throw error
+})
 const audio = new AudioContext({sampleRate:data.rate})
 const gain = audio.createGain()
 gain.connect(audio.destination)
@@ -542,6 +552,5 @@ try{
   $('#play').disabled=false
   performance.mark('player-ready')
 }catch(error){
-  $('#caption').textContent='Audio could not load. Reload the page to try again.'
-  console.error(error)
+  failed(error)
 }
