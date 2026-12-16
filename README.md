@@ -13,3 +13,14 @@ python3 scripts/generate_song.py path/to/crazy-train.mp3 crazy-train
 ```
 
 Each command writes `public/<slug>/generated/` and prints the number of mismatching samples between the rebuild and the recording. Keep the recording itself out of the repo.
+
+## Deploy
+
+The site deploys to Cloudflare Workers as static assets, configured in `wrangler.jsonc`. Because the song assets are generated locally, deploy from a machine that has generated all three songs, not from a Git-connected Cloudflare build:
+
+```sh
+pnpm exec wrangler login
+pnpm run deploy
+```
+
+`pnpm run deploy` builds the site and uploads `dist/`. The build fails if any song's assets are missing.

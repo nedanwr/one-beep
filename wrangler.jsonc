@@ -1,0 +1,9 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "one-beep",
+	"compatibility_date": "2026-12-16",
+	"assets": {
+		"directory": "./dist"
+	},
+	"routes": [{ "pattern": "onebeep.nedanwr.dev", "custom_domain": true }]
+}
