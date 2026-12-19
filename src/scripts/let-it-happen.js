@@ -1,4 +1,5 @@
 const $ = s => document.querySelector(s)
+let audio
 const canvas = $('canvas')
 const base = '/let-it-happen/generated/'
 const g = canvas.getContext('2d')
@@ -24,108 +25,6 @@ const steps = [
   ['The whole track','Sweep through 48 short clips from the rebuild, from the opening to the fade.'],
   ['The full rebuild']
 ]
-// The journey is split into short WAV parts to stay under the host's file size limit.
-// This plays them back to back with Web Audio and offers the media element API the
-// rest of this script uses.
-const context = new AudioContext({sampleRate:48000})
-const gain = context.createGain()
-gain.connect(context.destination)
-const parts = new Map()
-let position = 0, origin, end, sources = [], session = 0
-function part(i){
-  // Read the s16 PCM after the generator's fixed 44-byte header, so positive peaks
-  // are divided by 32768 like every other sample.
-  if(!parts.has(i))parts.set(i,fetch(base+'journey'+i+'.wav').then(response=>{
-    if(!response.ok)throw Error('journey'+i+' '+response.status)
-    return response.arrayBuffer()
-  }).then(bytes=>{
-    const pcm=new Int16Array(bytes,44), buffer=context.createBuffer(2,pcm.length/2,48000)
-    for(let ch=0;ch<2;ch++){
-      const out=buffer.getChannelData(ch)
-      for(let k=0;k<out.length;k++)out[k]=pcm[2*k+ch]/32768
-    }
-    return buffer
-  }))
-  return parts.get(i)
-}
-function schedule(i,buffer,offset,run){
-  // If a part arrives late, hold the clock until it starts.
-  origin+=Math.max(0,context.currentTime-(origin+i*data.chunk+offset))
-  const node=context.createBufferSource()
-  node.buffer=buffer
-  node.connect(gain)
-  node.start(origin+i*data.chunk+offset,offset)
-  sources.push(node)
-  end=i*data.chunk+buffer.duration
-  if(i===data.parts-1)node.onended=()=>{
-    if(run!==session)return
-    position=end
-    audio.paused=audio.ended=true
-    sources=[]
-    audio.onpause()
-  }
-}
-function halt(){
-  session++
-  sources.forEach(node=>node.stop())
-  sources=[]
-  origin=undefined
-}
-async function begin(){
-  halt()
-  const run=session
-  let i=Math.min(data.parts-1,Math.floor(position/data.chunk)), offset=position-i*data.chunk
-  try{
-    let buffer=await part(i)
-    if(run!==session)return
-    origin=context.currentTime-position
-    for(;;){
-      schedule(i,buffer,offset,run)
-      offset=0
-      if(i===data.parts-1)return
-      for(const k of parts.keys())if(k<i-1||k>i+1)parts.delete(k)
-      const next=part(i+1)
-      await new Promise(done=>setTimeout(done,(origin+i*data.chunk-context.currentTime)*1000))
-      buffer=await next
-      if(run!==session)return
-      i++
-    }
-  }catch(error){
-    if(run!==session)return
-    console.error(error)
-    audio.pause()
-    audio.onerror()
-  }
-}
-const audio = {
-  paused:true,
-  ended:false,
-  get currentTime(){
-    return this.paused||origin===undefined?position:Math.min(context.currentTime-origin,end)
-  },
-  set currentTime(t){
-    position=t
-    this.ended=false
-    if(!this.paused)begin()
-  },
-  get muted(){return !gain.gain.value},
-  set muted(value){gain.gain.value=value?0:1},
-  play(){
-    if(this.paused){
-      this.paused=this.ended=false
-      context.resume()
-      begin()
-      this.onplay()
-    }
-  },
-  pause(){
-    if(this.paused)return
-    position=this.currentTime
-    this.paused=true
-    halt()
-    this.onpause()
-  }
-}
 let data, maps, tile, index = 0, chapter = 0, w, h, scale, frame, last = 0, art
 const buttons = chapters.map((name,i)=>{
   const button = document.createElement('button')
@@ -335,6 +234,10 @@ function update(){
 function show(i){
   index=i
   chapter=first.findLastIndex(k=>i>=k)
+  ears.forEach((button,c)=>{
+    button.hidden=chapter<2
+    if(button.hidden&&button.getAttribute('aria-pressed')==='true')muteSide(c,false)
+  })
   $('section h2').textContent=steps[i][0]
   $('#copy').textContent=steps[i][1]
   buttons.forEach((button,j)=>{
@@ -380,29 +283,154 @@ function state(){
 }
 function toggle(){
   if(!audio.paused)return audio.pause()
-  if(audio.ended||audio.currentTime>=data.starts.at(-1)-.01)jump(10)
-  audio.play()
+  if(audio.currentTime>=data.starts.at(-1)-.01)jump(10)
+  audio.play().catch(error=>{if(error.name!=='AbortError')failed()})
 }
 function failed(){
   $('#copy').textContent='Audio could not load. Reload the page to try again.'
 }
 $('#about').onclick=()=>$('dialog').showModal()
+function muteIcon(button,muted,side=''){
+  button.setAttribute('aria-label',(muted?'Unmute':'Mute')+side)
+  button.setAttribute('aria-pressed',muted)
+  button.querySelector('path:last-child').setAttribute('d',muted?'M16 9l6 6m0-6-6 6':'M16 8q4 4 0 8m3-11q7 7 0 14')
+}
 $('#mute').onclick=()=>{
   audio.muted=!audio.muted
-  $('#mute').setAttribute('aria-label',audio.muted?'Unmute':'Mute')
-  $('#mute').setAttribute('aria-pressed',audio.muted)
-  $('#sound').setAttribute('d',audio.muted?'M16 9l6 6m0-6-6 6':'M16 8q4 4 0 8m3-11q7 7 0 14')
+  muteIcon($('#mute'),audio.muted)
+}
+const ears=document.querySelectorAll('.ear')
+function muteSide(c,muted){
+  audio.muteSide(c,muted)
+  muteIcon(ears[c],muted,c?' right':' left')
+}
+ears.forEach((button,c)=>{
+  button.onclick=()=>muteSide(c,button.getAttribute('aria-pressed')==='false')
+})
+function player(info){
+  const worker=new Worker(new URL('./let-it-happen-worker.js',import.meta.url),{type:'module'})
+  const sources=new Set()
+  const sides=[false,false]
+  let context, split, channels, gain, id=0, position=0, start, until, pending=false, done=false
+  const audio={
+    paused:true,
+    get currentTime(){
+      return start===undefined?position:position+Math.max(0,Math.min(context.currentTime,until)-start)
+    },
+    set currentTime(t){
+      position=t
+      id++
+      for(const source of sources)source.stop()
+      sources.clear()
+      start=until=undefined
+      pending=done=false
+      if(!audio.paused)pull()
+    },
+    get muted(){return muted},
+    set muted(value){
+      muted=value
+      if(gain)gain.gain.value=muted?0:1
+    },
+    muteSide(c,value){
+      sides[c]=value
+      if(!context)return
+      const param=channels[c].gain, t=context.currentTime, level=param.value
+      param.cancelScheduledValues(t)
+      if(audio.paused)param.setValueAtTime(value?0:1,t)
+      else{
+        param.setValueAtTime(level,t)
+        param.linearRampToValueAtTime(value?0:1,t+.012)
+      }
+    },
+    async play(){
+      if(!context){
+        context=new AudioContext({sampleRate:48000})
+        split=context.createChannelSplitter(2)
+        const merge=context.createChannelMerger(2)
+        channels=sides.map((off,c)=>{
+          const channel=context.createGain()
+          channel.gain.value=off?0:1
+          split.connect(channel,c)
+          channel.connect(merge,0,c)
+          return channel
+        })
+        gain=context.createGain()
+        merge.connect(gain)
+        gain.connect(context.destination)
+        gain.gain.value=muted?0:1
+      }
+      audio.paused=false
+      state()
+      pull()
+      await context.resume()
+    },
+    pause(){
+      audio.paused=true
+      context.suspend()
+      state()
+    }
+  }
+  let muted=false
+  function pull(){
+    if(pending||audio.paused)return
+    if(done){
+      if(!sources.size)audio.pause()
+      return
+    }
+    if(until-context.currentTime>2)return
+    pending=true
+    if(start===undefined){
+      const step=Math.min(10,info.starts.findLastIndex(t=>t<=position))
+      worker.postMessage({id,step,skip:Math.round((position-info.starts[step])*48000)})
+    }else worker.postMessage({id})
+  }
+  worker.onerror=failed
+  worker.onmessage=({data:message})=>{
+    if(message.error)return failed()
+    if(message.waves){
+      info.waves=message.waves.map(row=>Array.from(row))
+      ready(info)
+      return
+    }
+    if(message.id!==id)return
+    pending=false
+    done=message.done
+    if(!done){
+      const {pair}=message
+      const buffer=context.createBuffer(2,pair[0].length,48000)
+      for(let c=0;c<2;c++){
+        const channel=buffer.getChannelData(c)
+        for(let i=0;i<channel.length;i++)channel[i]=pair[c][i]/32768
+      }
+      const source=context.createBufferSource()
+      source.buffer=buffer
+      source.connect(split)
+      sources.add(source)
+      source.onended=()=>{if(sources.delete(source))pull()}
+      const now=context.currentTime
+      if(until===undefined||until<now){
+        position=audio.currentTime
+        start=until=(Math.round(now*48000)+720)/48000
+      }
+      source.start(until)
+      until=(Math.round(until*48000)+buffer.length)/48000
+    }
+    pull()
+  }
+  worker.postMessage({info})
+  return audio
 }
 async function setup(){
   const [info,bands]=await Promise.all([fetch(base+'data.json'),fetch(base+'bands.bin')])
   if(!info.ok||!bands.ok)throw Error('Missing data')
   maps=new Uint8Array(await bands.arrayBuffer())
-  data=await info.json()
+  audio=player(await info.json())
+}
+function ready(info){
+  data=info
   steps[3][1]='All 2,048 pitches in the left ear, at '+clock(data.moment)+' in the song.'
   steps[10][1]=fmt(data.beeps)+' beeps. Every decoded sample matches.'
   $('#proof').textContent=fmt(data.slices)+' slices, '+fmt(data.beeps)+' beeps. We compared all '+fmt(data.samples)+' samples of the stereo rebuild with the decoded recording at 48 kHz and 16 bits. '+data.mismatches+' mismatches. Maximum error of '+data.maximum+' sample units.'
-  audio.onerror=failed
-  audio.onplay=audio.onpause=state
   slider.max=data.seconds
   $('#end').textContent=clock(data.seconds)
   slider.oninput=()=>{

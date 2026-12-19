@@ -126,27 +126,20 @@ def let_it_happen(source, coef, bank, rebuilt, diff):
     print(info,flush=True)
     if info['maximum']:
         raise ValueError('PCM mismatch')
+    del diff,rebuilt
 
-    clips = []
+    # The page rebuilds the audio from these levels in a Web Worker.
+    (target/'levels').mkdir(exist_ok=True)
+    chunk = 64
+    def pack(name,rows):
+        (target/'levels'/(str(name)+'.bin')).write_bytes(rows.astype('<f4').tobytes())
+    for i in range(0,len(coef),chunk):
+        pack(i//chunk,coef[i:i+chunk])
 
     # Listen to the left channel of a single window, then the stereo phrase.
     row = coef[685,0]
-    order = np.argsort(-abs(row))
-    info.update(moment=685*n/rate, pitch=(order[0]+.5)*rate/(2*n), waves=[])
-    for count in (1,2,8,n):
-        bins = order[:count]
-        tone = quantize(row[bins] @ bank[bins])
-        info['waves'].append(tone.tolist())
-        beat = np.zeros((round(.72*rate),2),dtype='<i2')
-        beat[:len(tone)] = tone[:,None]
-        clips.append(np.tile(beat,(4,1)))
-
-    def excerpt(pcm):
-        audio = pcm.copy()
-        fade = np.linspace(0,1,480)[:,None]
-        audio[:480] = quantize(audio[:480]*fade)
-        audio[-480:] = quantize(audio[-480:]*fade[::-1])
-        clips.append(audio)
+    (target/'levels'/'tone.bin').write_bytes(row.astype('<f8').tobytes())
+    info.update(chunk=chunk,moment=685*n/rate,pitch=(np.argmax(abs(row))+.5)*rate/(2*n))
 
     edges = np.unique(np.geomspace(1,n+1,48).astype(int))-1
     def terrain(levels):
@@ -157,19 +150,21 @@ def let_it_happen(source, coef, bank, rebuilt, diff):
     start = round(28.18*rate/n)
     phrase = coef[start:start+181]
     ranked = np.argsort(-abs(phrase),axis=-1)
+    # Partial sums can land arbitrarily close to a rounding boundary.
+    top = ranked[...,:64]
+    (target/'levels'/'phrase.bin').write_bytes(np.take_along_axis(phrase,top,-1).astype('<f8').tobytes()
+                                               +top.astype('<u2').tobytes())
     maps = []
     for count in (1,8,64,n):
         subset = np.zeros_like(phrase)
         idx = ranked[...,:count]
         np.put_along_axis(subset,idx,np.take_along_axis(phrase,idx,-1),-1)
-        excerpt(synthesise(subset,bank))
         maps.append(terrain(subset))
 
     # The three-beat recurrence peaks at a lag of 69,124 samples.
     loop = round(230.26*rate)
     period = 69124
     repeats = 12
-    excerpt(rebuilt[loop:loop+period*repeats])
     # Interpolate the measured bands at matching positions in the cycle.
     times = loop + np.arange(repeats*34)*period/34
     levels = terrain(coef[loop//n:(loop+period*repeats)//n+2])
@@ -179,20 +174,13 @@ def let_it_happen(source, coef, bank, rebuilt, diff):
     info.update(period=period/rate,loop=loop/rate,repeats=repeats,phrase=start*n/rate,
                 bands=len(edges)-1)
 
+    # Levels for short passages spread evenly across the track, which the page crossfades.
     hop = rate//4
-    scan = np.zeros((49*hop,2))
-    fade = np.sin(np.pi*np.arange(2*hop)/(2*hop))**2
-    for i,pos in enumerate(np.linspace(0,len(rebuilt)-2*hop,48,dtype=int)):
-        scan[i*hop:(i+2)*hop] += rebuilt[pos:pos+2*hop]*fade[:,None]
-    clips.append(quantize(scan))
-    clips.append(rebuilt)
-    info['starts'] = (np.cumsum([0]+list(map(len,clips)))/rate).tolist()
-    # Short parts keep seeking quick, far below the host's file size limit.
-    journey = np.concatenate(clips)
-    chunk = 10*rate
-    for i in range(0,len(journey),chunk):
-        encode('journey'+str(i//chunk),journey[i:i+chunk])
-    info.update(chunk=chunk/rate,parts=-(-len(journey)//chunk))
+    scan = np.linspace(0,len(source)-2*hop,48,dtype=int)
+    for i,pos in enumerate(scan):
+        pack('scan'+str(i),coef[pos//n:(pos+2*hop-1)//n+2])
+    lengths = [round(.72*rate)*4]*4 + [180*n]*4 + [period*repeats,49*hop,len(source)]
+    info.update(scan=scan.tolist(),starts=(np.cumsum([0]+lengths)/rate).tolist())
     track = np.concatenate([terrain(coef[i:i+256]) for i in range(0,len(coef),256)])
     maps.append(track)
     (target/'bands.bin').write_bytes(np.concatenate(maps).tobytes())
