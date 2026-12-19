@@ -6,8 +6,6 @@ from scipy.fft import dct
 rate, n = 48000, 2048
 h = n//2
 window = np.sin(np.pi*(np.arange(2*n)+.5)/(2*n))
-# Cloudflare Pages serves files of at most 25 MiB.
-largest = 25*2**20
 
 def encode(name, pcm):
     with wave.open(str(target/(name+'.wav')),'wb') as out:
@@ -67,21 +65,22 @@ def rebuild():
     return source, coef, bank, rebuilt, diff
 
 def fastlove(source, coef, bank, rebuilt, diff):
-    parts = -(-rebuilt.nbytes//(largest-44))
-    for i,part in enumerate(np.array_split(rebuilt,parts)):
-        encode('full'+str(i),part)
-    # Crossfade short grains sampled evenly across the reconstructed track.
-    hop = rate//5
-    count = 44
-    span = 2*hop
-    scan = np.zeros(((count-1)*hop+span,2))
-    fade = np.sin(np.pi*np.arange(span)/span)**2
-    for i,pos in enumerate(np.linspace(0,len(rebuilt)-span,count,dtype=int)):
-        scan[i*hop:i*hop+span] += rebuilt[pos:pos+span]*fade[:,None]
-    encode('scan',quantize(scan))
-    info = dict(file=recording.name,rate=rate,n=n,frames=len(coef),samples=diff.size,
+    # The page rebuilds the audio from these levels in a Web Worker.
+    levels = target/'levels'
+    levels.mkdir(exist_ok=True)
+    chunk = 64
+    def pack(name,rows):
+        (levels/(str(name)+'.bin')).write_bytes(rows.astype('<f4').tobytes())
+    for i in range(0,len(coef),chunk):
+        pack(i//chunk,coef[i:i+chunk])
+    # Levels for short passages spread evenly across the track, which the page crossfades.
+    span = 2*(rate//5)
+    scan = np.linspace(0,len(source)-span,44,dtype=int)
+    for i,pos in enumerate(scan):
+        pack('scan'+str(i),coef[pos//n:(pos+span-1)//n+2])
+    info = dict(chunk=chunk,scan=scan.tolist(),file=recording.name,rate=rate,n=n,frames=len(coef),samples=diff.size,
                 channels=source.shape[1],bits=source.itemsize*8,errors=int(np.count_nonzero(diff)),
-                maximum=int(diff.max()),seconds=len(source)/rate,parts=parts)
+                maximum=int(diff.max()),seconds=len(source)/rate)
     del diff,rebuilt
 
     # The first title hook, starting at the vocal pickup.
@@ -89,36 +88,16 @@ def fastlove(source, coef, bank, rebuilt, diff):
     phrase = coef[start:end+1]
     order = np.argsort(-abs(phrase),axis=-1)
     info.update(start=start*n/rate, length=len(phrase), counts=[1,6,32,n])
-    for k in info['counts']:
-        partial = np.zeros_like(phrase)
-        idx = order[...,:k]
-        np.put_along_axis(partial,idx,np.take_along_axis(phrase,idx,-1),-1)
-        encode(str(k),synthesise(partial,bank))
+    top = order[:,:,:32]
+    (levels/'phrase.bin').write_bytes(np.take_along_axis(phrase,top,-1).astype('<f8').tobytes())
     (target/'phrase.bin').write_bytes(magnitudes(abs(phrase)).tobytes())
-    info['strongest'] = order[:,:,:info['counts'][-2]].tolist()
+    info['strongest'] = top.tolist()
 
     frame = round(74.325*rate/n)-start
     row = phrase[frame,0]
     bins = order[frame,0,:6]
-    info.update(slice=(start+frame)*n/rate,tones=[])
-    def tone(k,amp):
-        return bank[k]*amp
-    def save(name,y):
-        encode(name,np.repeat(quantize(y)[:,None],2,axis=1))
-    total = np.zeros(2*n)
-    for j,k in enumerate(bins):
-        amp = row[k]
-        info['tones'].append([int(k),amp])
-        component = tone(k,amp)
-        total += component
-        save('tone'+str(j),component)
-        save('sum'+str(j),total)
-    first, second = map(int,bins[:2])
-    level = info['tones'][0][1]
-    info.update(keys=[first,second],level=level)
-    a = tone(second,level/2)
-    for i,y in enumerate([tone(first,level),2*a,a,-a,a-a,np.pad(a,(0,n))-np.pad(a,(n,0))]):
-        save('beep'+str(i),y)
+    info.update(slice=(start+frame)*n/rate,tones=[[int(k),row[k]] for k in bins],
+                keys=bins[:2].tolist(),level=row[bins[0]])
     # Pool nearby time/frequency cells for a screen-sized map of the whole track.
     edges = np.unique(np.geomspace(1,n+1,580).astype(int))-1
     stride = (len(coef)+1999)//2000

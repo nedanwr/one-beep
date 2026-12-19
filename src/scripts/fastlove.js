@@ -18,8 +18,32 @@ const data = await fetch(base+'data.json').then(r=>{
   throw error
 })
 const audio = new AudioContext({sampleRate:data.rate})
-const gain = audio.createGain()
-gain.connect(audio.destination)
+const split = audio.createChannelSplitter(2), merge = audio.createChannelMerger(2)
+const master = audio.createGain()
+merge.connect(master)
+master.connect(audio.destination)
+function muteControl(button,gain,side=''){
+  function setMuted(muted){
+    const t=audio.currentTime, level=gain.value
+    gain.cancelScheduledValues(t)
+    gain.setValueAtTime(level,t)
+    if(playing)gain.linearRampToValueAtTime(muted?0:1,t+.012)
+    else gain.setValueAtTime(muted?0:1,t)
+    button.setAttribute('aria-pressed',muted)
+    button.setAttribute('aria-label',(muted?'Unmute':'Mute')+side)
+    button.querySelector('path:last-child').setAttribute('d',muted?'M15 9l6 6m0-6-6 6':'M15 8q4 4 0 8m3-11q7 7 0 14')
+  }
+  button.onclick=()=>setMuted(button.getAttribute('aria-pressed')==='false')
+  return setMuted
+}
+muteControl($('#mute'),master.gain)
+const mutes=$('#mutes')
+const sides=Array.from(mutes.children,(button,ch)=>{
+  const gain=audio.createGain()
+  split.connect(gain,ch)
+  gain.connect(merge,0,ch)
+  return muteControl(button,gain.gain,ch?' right':' left')
+})
 const buffers = new Map()
 const {n,rate,tones,counts,channels,frames,length,bins,columns} = data
 const pitch = k => (k+.5)*rate/(2*n)
@@ -196,6 +220,13 @@ const spectrum=['#727cff','#5995ff','#42c2ff','#46e6dc','#8982ff','#c681ff','#ff
 function band(v){return spectrum[Math.min(spectrum.length-1,Math.floor(v*spectrum.length))]}
 const logPitch=k=>Math.log(1+k/3)/Math.log(1+n/3)
 const gutter=()=>w<550?42:66
+function channelLabel(ch,y,size,center=22){
+  text(ch?'Right':'Left',0,y,'left',size,ink,600)
+  const style=mutes.children[ch].style
+  style.fontSize=size+'px'
+  style.top=y-center+'px'
+  style.setProperty('--center',center+'px')
+}
 function stereo(k){
   const left=gutter(),dx=(w-left)/length,mid=h*.4
   const size=Math.min(4,Math.max(1.6,dx*.46))
@@ -204,7 +235,7 @@ function stereo(k){
   const peaks=new Uint8Array(rows)
   for(const ch of [0,1]){
     const dir=ch===0?-1:1
-    text(ch?'Right':'Left',0,mid+dir*h*.19,'left',w<550?13:18,ink,600)
+    channelLabel(ch,mid+dir*h*.19,w<550?13:18)
     for(let j=0;j<5;j++){
       const y=mid+dir*h*(.025+.087*j)
       rule(left,y,w,y,grid)
@@ -256,7 +287,7 @@ function head(x,bottom){
 function playPhrase(t,p){
   const left=gutter(),x=left+(w-left)*p
   head(x,h*.8)
-  const buf=buffers.get(steps[index].name)
+  const buf=phraseBuffer
   const count=Math.floor(buf.sampleRate*.034),pos=Math.min(buf.length-count,Math.floor(t*buf.sampleRate))
   const l=buf.getChannelData(0),r=buf.getChannelData(1),out=new Float32Array(count)
   for(let i=0;i<count;i++)out[i]=(l[pos+i]+r[pos+i])/2
@@ -302,15 +333,130 @@ function playScan(p){
   head(w*p,h*.9)
 }
 
+const tau=2*Math.PI
+const colors=['#343cff','#1968ff','#108bff','#00c6df','#3645ff','#932bff','#f52299','#344aff']
+const tilt=()=>w<h*1.55?.33:.29
 function project(angle,radius){
-  const narrow=w<h*1.55
   const x=Math.cos(angle)*radius,y=Math.sin(angle)*radius
-  return [w*(.5+.46*x),h*(.46+(narrow?.33:.29)*y)-x*h*.10]
+  return [w*(.5+.46*x),h*(.46+tilt()*y)-x*h*.10]
 }
-function disc(){
-  // One revolution is the whole song. Lift strong frequency bands off the disc.
-  const tau=Math.PI*2,rows=bins.length
-  const colors=['#343cff','#1968ff','#108bff','#00c6df','#3645ff','#932bff','#f52299','#344aff']
+
+// Keep the points on the GPU. Each sprite covers the same fractional pixels as a fillRect.
+function discRenderer(){
+  const surface=document.createElement('canvas')
+  const gl=surface.getContext('webgl2',{antialias:false})
+  if(!gl)return null
+  const program=gl.createProgram()
+  function shader(type,source){
+    const s=gl.createShader(type)
+    gl.shaderSource(s,'#version 300 es\nprecision highp float;\n'+source)
+    gl.compileShader(s)
+    gl.attachShader(program,s)
+  }
+  shader(gl.VERTEX_SHADER,`
+    layout(location=0) in vec4 point;
+    layout(location=1) in vec4 band;
+    uniform vec4 view;
+    uniform vec2 turn;
+    uniform vec3 resolution;
+    out vec4 tint;
+    out vec3 rect;
+    void main(){
+      float angle=point.x*turn.x-turn.y-1.57079632679;
+      float v=point.z, level=point.w;
+      vec2 pos=vec2(cos(angle),sin(angle))*(.17+.83*v);
+      vec2 xy=vec2(.5+.46*pos.x,.46+view.z*pos.y-.10*pos.x);
+      float glitter=mod(point.x*31.+point.y*17.,53.);
+      float shine=cos(2.*(angle+turn.y)+v*.8);
+      vec3 color=shine>.985?vec3(173,246,255):glitter<3.?vec3(150,202,255):shine<-.8?vec3(48,77,203):band.rgb;
+      float size=view.w+level*(glitter<6.?1.75:1.);
+      xy.y-=band.a*(gl_InstanceID==0?1.:-.55);
+      if(gl_InstanceID==1){
+        if(glitter>=10.)xy.x=-1.;
+        size*=.8;
+      }
+      tint=vec4(color/255.,(.065+.83*level)*min(1.,sqrt(view.x*view.y/470000.)));
+      float scale=resolution.z;
+      rect=vec3(xy*view.xy*scale,size*scale);
+      rect.y=resolution.y-rect.y-rect.z;
+      vec2 center=floor(rect.xy+.5*rect.z)+.5;
+      gl_Position=vec4(center/resolution.xy*2.-1.,0.,1.);
+      gl_PointSize=2.*ceil(rect.z*.5)+1.;
+    }`)
+  shader(gl.FRAGMENT_SHADER,`
+    in vec4 tint;
+    in vec3 rect;
+    out vec4 pixel;
+    void main(){
+      vec2 d=abs(gl_FragCoord.xy-rect.xy-.5*rect.z);
+      float coverage=clamp(.5*(max(1.,rect.z)+1.)-max(d.x,d.y),0.,1.);
+      pixel=vec4(tint.rgb,1.)*(tint.a*coverage*min(1.,rect.z));
+    }`)
+  gl.linkProgram(program)
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))return null
+  gl.useProgram(program)
+  const points=new Float32Array(Math.ceil(columns/3)*bins.length*8)
+  let k=0
+  for(let j=0;j<bins.length;j++){
+    const v=logPitch(bins[j])
+    const rgb=colors[Math.floor(v*colors.length)].slice(1).match(/../g).map(x=>parseInt(x,16))
+    for(let i=0;i<columns;i+=3){
+      const value=track[i*bins.length+j]
+      if(value<91)continue
+      const level=clamp((value-98)/108)
+      points[k++]=i
+      points[k++]=j
+      points[k++]=v
+      points[k++]=level
+      points[k++]=rgb[0]
+      points[k++]=rgb[1]
+      points[k++]=rgb[2]
+      points[k++]=level**4*.20*v**.4
+    }
+  }
+  const count=k/8
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
+  gl.bufferData(gl.ARRAY_BUFFER,points.subarray(0,k),gl.STATIC_DRAW)
+  for(let i=0;i<2;i++){
+    gl.enableVertexAttribArray(i)
+    gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,i*16)
+  }
+  gl.enable(gl.BLEND)
+  gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_COLOR)
+  const view=gl.getUniformLocation(program,'view'),turn=gl.getUniformLocation(program,'turn')
+  const resolution=gl.getUniformLocation(program,'resolution')
+  return p=>{
+    if(surface.width!==canvas.width||surface.height!==canvas.height){
+      surface.width=canvas.width;surface.height=canvas.height
+      gl.viewport(0,0,surface.width,surface.height)
+    }
+    gl.uniform3f(resolution,surface.width,surface.height,ratio)
+    gl.uniform4f(view,w,h,tilt(),w<550?.6:1)
+    gl.uniform2f(turn,tau/columns,p*tau)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.drawArraysInstanced(gl.POINTS,0,count,2)
+    g.drawImage(surface,0,0,surface.width/ratio,surface.height/ratio)
+  }
+}
+let renderPoints
+function disc(p){
+  if(renderPoints===undefined)renderPoints=discRenderer()
+  if(p&&renderPoints)renderPoints(p)
+  else paintPoints(p)
+  for(const radius of [.16,.11,.17,1.015]){
+    g.beginPath()
+    for(let i=0;i<=500;i++)g.lineTo(...project(i*tau/500,radius))
+    if(radius===.16){g.fillStyle='#253b71';g.fill()}
+    if(radius===.11){g.fillStyle=ground;g.fill()}
+    g.strokeStyle=divider;g.lineWidth=1;g.stroke()
+  }
+  // Keep the two targets separate even when the labels are less than 44px apart.
+  const halfGap=Math.min(22,h*.0475)
+  channelLabel(0,h*.87,13,44-halfGap)
+  channelLabel(1,h*.965,13,halfGap)
+}
+function paintPoints(p){
+  const rows=bins.length
   const exposure=Math.min(1,Math.sqrt(w*h/470000))
   g.globalCompositeOperation='screen'
   for(let j=0;j<rows;j++){
@@ -319,12 +465,12 @@ function disc(){
     for(let i=0;i<columns;i+=3){
       const value=track[i*rows+j]
       if(value<91)continue
-      const angle=i/columns*tau-Math.PI/2
+      const angle=(i/columns-p)*tau-Math.PI/2
       const [x,y]=project(angle,r)
       const level=clamp((value-98)/108)
       const lift=Math.pow(level,4)*h*.20*v**.4
       const glitter=(i*31+j*17)%53
-      const shine=Math.cos(2*angle+v*.8)
+      const shine=Math.cos(2*(angle+p*tau)+v*.8)
       g.globalAlpha=exposure*(.065+.83*level)
       g.fillStyle=shine>.985?'#adf6ff':glitter<3?'#96caff':shine<-.8?'#304dcb':c
       const size=(w<550?.6:1)+level*(glitter<6?1.75:1)
@@ -334,18 +480,9 @@ function disc(){
   }
   g.globalAlpha=1
   g.globalCompositeOperation='source-over'
-  for(const radius of [.16,.11,.17,1.015]){
-    g.beginPath()
-    for(let i=0;i<=500;i++)g.lineTo(...project(i*tau/500,radius))
-    if(radius===.16){g.fillStyle='#253b71';g.fill()}
-    if(radius===.11){g.fillStyle=ground;g.fill()}
-    g.strokeStyle=divider;g.lineWidth=1;g.stroke()
-  }
-  text('Left',0,h*.87,'left',13,ink,600)
-  text('Right',0,h*.965,'left',13,ink,600)
 }
-function playDisc(t,p){
-  const angle=p*2*Math.PI-Math.PI/2
+function playDisc(t){
+  const angle=-Math.PI/2
   const [x,y]=project(angle,1.015)
   if(!reduced.matches){
     const mid=project(angle,.58)
@@ -386,24 +523,29 @@ function playDisc(t,p){
 }
 function draw(t){
   const s=steps[index], p=clamp(t/s.duration)
-  if(!layer){
+  if(!layer||s.chapter===4&&layer.progress!==p){
     g.clearRect(0,0,w,h)
     switch(s.chapter){
       case 0:beep();break
       case 1:slice();break
       case 2:stereo(counts[index-chapters[2].first]);break
       case 3:heatmap();break
-      case 4:disc();break
+      case 4:disc(p);break
     }
-    layer=document.createElement('canvas')
-    layer.width=canvas.width;layer.height=canvas.height
-    layer.getContext('2d').drawImage(canvas,0,0)
+    if(!layer){
+      layer=document.createElement('canvas')
+      layer.width=canvas.width;layer.height=canvas.height
+    }
+    layer.progress=p
+    const ctx=layer.getContext('2d')
+    ctx.clearRect(0,0,canvas.width,canvas.height)
+    ctx.drawImage(canvas,0,0)
   }
   g.clearRect(0,0,w,h)
   g.drawImage(layer,0,0,w,h)
   if(s.chapter===2)playPhrase(t,p)
   else if(s.chapter===3)playScan(p)
-  else if(s.chapter===4)playDisc(t,p)
+  else if(s.chapter===4)playDisc(t)
   else if(playing&&!reduced.matches){
     const pulse=1-clamp(t%s.repeat/.46)
     const y=s.chapter===0?h*.48:h*(t<s.repeat?(index-chapters[1].first+.5)*.73/tones.length:.875)
@@ -432,7 +574,10 @@ function show(){
   $('#stats').innerHTML=Object.entries(s.metrics).map(([key,value])=>'<div><dt>'+key+'</dt><dd>'+value+'</dd></div>').join('')
   stats=$('#stats').querySelectorAll('dd')
   chapters.forEach(({button},i)=>button.setAttribute('aria-current',i===s.chapter))
-  canvas.classList.toggle('seek',s.chapter===4)
+  const labelled=s.chapter===2||s.chapter===4
+  if(!labelled&&!mutes.hidden)sides.forEach(setMuted=>setMuted(false))
+  mutes.hidden=!labelled
+  seek.classList.toggle('active',s.chapter===4)
   canvas.setAttribute('aria-label',[
     'Windowed tone and its time scale',
     'Signed pitches in order of level above the running sum',
@@ -444,14 +589,28 @@ function show(){
   $('#play path').setAttribute('d',playing?'M5 4h5v16H5zm9 0h5v16h-5z':'M6 3v18l15-9z')
   draw(offset)
 }
+const worker=new Worker(new URL('./fastlove-worker.js',import.meta.url),{type:'module'})
+let generation=0, timer, scheduled, phraseBuffer, bus
+function position(){
+  return origin===null?offset:Math.max(offset,audio.currentTime-origin)
+}
 function stop(){
+  generation++
+  clearTimeout(timer)
   cancelAnimationFrame(raf)
-  nodes.forEach(node=>node.stop())
-  nodes=[]
+  if(nodes.length){
+    const t=audio.currentTime
+    const level=bus.gain.value
+    bus.gain.cancelScheduledValues(t)
+    bus.gain.setValueAtTime(level,t)
+    bus.gain.linearRampToValueAtTime(0,t+.006)
+    nodes.forEach(node=>node.stop(t+.007))
+    nodes=[]
+  }
 }
 let lastDraw=0
 function tick(now){
-  const t=audio.currentTime-origin
+  const t=position()
   if(t>=steps[index].duration){
     if(index===steps.length-1){
       playing=false;stop();offset=steps[index].duration;show()
@@ -462,18 +621,37 @@ function tick(now){
   raf=requestAnimationFrame(tick)
 }
 function jump(i,resume=0){
+  if(drag){
+    ring.releasePointerCapture(drag.id)
+    ring.classList.remove('held')
+    drag=null
+  }
   stop()
   if(index!==i)layer=null
+  const s=steps[i]
+  if(s.chapter===2&&index!==i)phraseBuffer=audio.createBuffer(channels,(length-1)*n,rate)
+  if(s.name==='full'&&resume>=s.duration)playing=false
   index=i;offset=resume
+  origin=null
+  if(playing){
+    bus=audio.createGain()
+    bus.connect(split)
+  }
   show()
+  if(s.chapter>=2){
+    if((playing||s.chapter===2)&&offset<s.duration){
+      scheduled=Math.min(Math.round(s.duration*rate)-1,Math.round(offset*rate))
+      worker.postMessage({id:generation,name:s.name,skip:scheduled})
+    }
+    return
+  }
   if(!playing)return
-  const s=steps[index]
   origin=audio.currentTime-offset
   for(let at=0;at<s.duration-.0001;at+=s.repeat||s.duration){
     const buffer=buffers.get(s.chapter===1&&at===0?'tone'+(index-chapters[1].first):s.name)
     if(at+buffer.duration<=offset)continue
     const node=audio.createBufferSource()
-    node.buffer=buffer;node.connect(gain)
+    node.buffer=buffer;node.connect(bus)
     node.start(Math.max(origin+at,audio.currentTime),Math.max(0,offset-at))
     nodes.push(node)
   }
@@ -482,28 +660,30 @@ function jump(i,resume=0){
 function resize(){
   const rect=canvas.getBoundingClientRect()
   w=rect.width;h=rect.height;ratio=Math.min(2,devicePixelRatio)
+  ring.setAttribute('transform',`matrix(.46 -.10 0 ${tilt()} .5 .46)`)
   canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio)
   g.setTransform(ratio,0,0,ratio,0,0)
   layer=null
-  if(ready)draw(playing?audio.currentTime-origin:offset)
+  if(ready)draw(playing?position():offset)
 }
 new ResizeObserver(resize).observe(canvas)
 $('#play').onclick=()=>{
   audio.resume()
   playing=!playing
   if(offset>=steps[index].duration)offset=0
-  jump(index,playing?offset:audio.currentTime-origin)
+  jump(index,playing?offset:position())
 }
 $('#prev').onclick=()=>jump(Math.max(0,index-1))
 $('#next').onclick=()=>jump((index+1)%steps.length)
-$('#mute').onclick=()=>{
-  gain.gain.value=1-gain.gain.value
-  $('#mute').setAttribute('aria-pressed',!gain.gain.value)
-  $('#mute').setAttribute('aria-label',gain.gain.value?'Mute':'Unmute')
-  $('#sound').setAttribute('d',gain.gain.value?'M15 8q4 4 0 8m3-11q7 7 0 14':'M15 9l6 6m0-6-6 6')
-}
 document.addEventListener('keydown',e=>{
   if($('dialog').open||!ready||e.altKey||e.metaKey||e.ctrlKey)return
+  if(e.shiftKey&&steps[index].chapter===4&&['ArrowLeft','ArrowRight'].includes(e.key)){
+    if(drag||e.target.isContentEditable||e.target.matches('input,textarea,select,[role=slider]'))return
+    e.preventDefault()
+    const t=(playing?position():offset)+(e.key==='ArrowLeft'?-5:5)
+    jump(index,Math.min(data.seconds,Math.max(0,t)))
+    return
+  }
   if(e.code==='Space'&&!e.target.matches('button:focus-visible')){
     e.preventDefault()
     if(!e.repeat)$('#play').click()
@@ -511,42 +691,121 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowRight')$('#next').click()
   if(e.key==='ArrowLeft')$('#prev').click()
 })
-canvas.onpointerdown=e=>{
-  if(steps[index].chapter===4)canvas.setPointerCapture(e.pointerId)
+const seek=$('#seek'),ring=seek.querySelector('path')
+let drag
+function angleAt(e){
+  const rect=canvas.getBoundingClientRect()
+  const x=((e.clientX-rect.left)/w-.5)/.46
+  const y=((e.clientY-rect.top)/h-.46+.10*x)/tilt()
+  return Math.atan2(y,x)
 }
-canvas.onpointerup=e=>{
-  if(canvas.hasPointerCapture(e.pointerId))jump(index,clamp(e.offsetX/w)*steps[index].duration)
+ring.onpointerdown=e=>{
+  if(drag||e.button!==0||!e.isPrimary)return
+  const time=playing?Math.min(position(),data.seconds):offset
+  stop()
+  origin=null
+  offset=time
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,angle:angleAt(e),time,moved:false}
+  ring.setPointerCapture(e.pointerId)
+  ring.classList.add('held')
 }
+ring.onpointermove=e=>{
+  if(drag?.id!==e.pointerId)return
+  if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return
+  drag.moved=true
+  const angle=angleAt(e),delta=drag.angle-angle
+  drag.angle=angle
+  offset=clamp(offset/data.seconds+delta/tau-Math.round(delta/tau))*data.seconds
+  draw(offset)
+}
+ring.onpointerup=e=>{
+  if(drag?.id!==e.pointerId)return
+  ring.onpointermove(e)
+  if(!drag.moved)offset=((offset/data.seconds+drag.angle/tau+1.25)%1)*data.seconds
+  jump(index,offset)
+}
+ring.onpointercancel=ring.onlostpointercapture=e=>{
+  if(drag?.id===e.pointerId)jump(index,drag.time)
+}
+window.addEventListener('blur',()=>{
+  if(drag)jump(index,drag.time)
+})
 async function bytes(path){
   const response=await fetch(base+path)
   if(!response.ok)throw Error(path+' '+response.status)
   return response.arrayBuffer()
 }
-async function loadSound(name){
-  // The generator writes fixed 44-byte PCM WAV headers. Preserve exact s16 values
-  // instead of letting a browser decoder normalise positive peaks by 32767.
-  // The full rebuild comes in parts to stay under the host's file size limit.
-  const files=name==='full'?Array.from({length:data.parts},(_,i)=>'full'+i):[name]
-  const parts=await Promise.all(files.map(async file=>new Int16Array(await bytes(file+'.wav'),44)))
-  const buffer=audio.createBuffer(channels,parts.reduce((sum,pcm)=>sum+pcm.length,0)/channels,rate)
-  for(let ch=0;ch<channels;ch++){
+function bufferFor(pair,pad=0){
+  const buffer=audio.createBuffer(channels,pair[0].length+pad,rate)
+  pair.forEach((row,ch)=>{
     const out=buffer.getChannelData(ch)
-    let at=0
-    for(const pcm of parts)
-      for(let i=0;i<pcm.length/channels;i++)out[at++]=pcm[i*channels+ch]/32768
+    for(let i=0;i<row.length;i++)out[i+pad]=row[i]/32768
+  })
+  return buffer
+}
+function setup(){
+  return new Promise((resolve,reject)=>{
+    worker.onerror=reject
+    worker.onmessage=({data:{clips}})=>{
+      for(const [name,row] of Object.entries(clips))buffers.set(name,bufferFor([row,row]))
+      worker.onmessage=receive
+      resolve()
+    }
+    worker.postMessage({config:data})
+  })
+}
+function receive({data:{id,pair,done,error}}){
+  if(id!==generation||done)return
+  if(error){
+    playing=false
+    stop()
+    show()
+    failed(error)
+    return
   }
-  buffers.set(name,buffer)
+  if(steps[index].chapter===2){
+    pair.forEach((row,ch)=>{
+      const out=phraseBuffer.getChannelData(ch)
+      for(let i=0;i<row.length;i++)out[scheduled+i]=row[i]/32768
+    })
+    if(!playing)return draw(offset)
+  }
+  const at=scheduled/rate
+  if(origin===null){
+    const begin=audio.currentTime+.025
+    origin=begin-at
+    if(at||steps[index].chapter===2){
+      bus.gain.setValueAtTime(0,begin)
+      bus.gain.linearRampToValueAtTime(1,begin+.006)
+    }
+    raf=requestAnimationFrame(tick)
+  }else if(origin+at<audio.currentTime){
+    origin=audio.currentTime+.01-at
+  }
+  // Avoid fractional-sample interpolation when seconds round-trip just off a frame.
+  const frame=Math.round((origin+at)*rate)
+  let start=frame
+  while(start/rate*rate!==start)start--
+  const node=audio.createBufferSource()
+  node.buffer=bufferFor(pair,frame-start)
+  node.connect(bus)
+  node.start(start/rate)
+  nodes.push(node)
+  node.onended=()=>{nodes=nodes.filter(x=>x!==node)}
+  scheduled+=pair[0].length
+  const delay=origin+scheduled/rate-audio.currentTime-1.5
+  if(delay>0)timer=setTimeout(()=>worker.postMessage({id}),delay*1000)
+  else worker.postMessage({id})
 }
 try{
-  const names=[...steps.map(s=>s.name),...tones.map((_,i)=>'tone'+i)]
   await Promise.all([
-    ...names.map(loadSound),
+    setup(),
     bytes('phrase.bin').then(b=>phrase=new Uint8Array(b)),
     bytes('track.bin').then(b=>track=new Uint8Array(b)),
     bytes('live.bin').then(b=>live=new Uint16Array(b)),
     document.fonts.ready
   ])
-  steps.forEach(s=>s.duration??=buffers.get(s.name).duration)
+  steps.forEach(s=>s.duration??=s.chapter===2?(length-1)*n/rate:s.chapter===3?(data.scan.length+1)/5:data.seconds)
   resize();ready=true;show()
   $('footer').inert=false
   $('#play').disabled=false
