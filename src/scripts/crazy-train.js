@@ -186,6 +186,8 @@ function schedule(buffer,from,length){
     frame=requestAnimationFrame(tick)
   }else if(until<now*rate){
     const resume=Math.round(now*rate)+720
+    // Hold the clock until the resumed audio starts.
+    offset=position()
     origin+=(resume-until)/rate
     until=resume
   }
@@ -210,11 +212,11 @@ function schedule(buffer,from,length){
   skip+=length
 }
 function position(){
-  return playing&&origin!==undefined?Math.min(current.duration,Math.max(offset,audio.currentTime-origin)):offset
+  return playing&&origin!==undefined?Math.min(current.duration,Math.max(offset,Math.min(audio.currentTime,until/rate)-origin)):offset
 }
 function syncStep(){
   let next=index
-  while(next<steps.length-1&&audio.currentTime>=origin+steps[next].duration){
+  while(next<steps.length-1&&Math.min(audio.currentTime,until/rate)>=origin+steps[next].duration){
     origin+=steps[next].duration
     next++
   }
