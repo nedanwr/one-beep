@@ -384,9 +384,16 @@ function player(info){
       worker.postMessage({id,step,skip:Math.round((position-info.starts[step])*48000)})
     }else worker.postMessage({id})
   }
-  worker.onerror=failed
+  function fail(){
+    const t=audio.currentTime
+    if(!audio.paused)audio.pause()
+    // Drop the queued audio and the failed stream, so Play starts a new one.
+    audio.currentTime=t
+    failed()
+  }
+  worker.onerror=fail
   worker.onmessage=({data:message})=>{
-    if(message.error)return failed()
+    if(message.error)return fail()
     if(message.waves){
       info.waves=message.waves.map(row=>Array.from(row))
       ready(info)
