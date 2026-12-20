@@ -592,7 +592,9 @@ function show(){
 const worker=new Worker(new URL('./fastlove-worker.js',import.meta.url),{type:'module'})
 let generation=0, timer, scheduled, phraseBuffer, bus
 function position(){
-  return origin===null?offset:Math.max(offset,audio.currentTime-origin)
+  // Worker-fed steps can't run past the audio received so far.
+  const end=steps[index].chapter<2?Infinity:scheduled/rate
+  return origin===null?offset:Math.max(offset,Math.min(audio.currentTime-origin,end))
 }
 function stop(){
   generation++
@@ -780,6 +782,8 @@ function receive({data:{id,pair,done,error}}){
     }
     raf=requestAnimationFrame(tick)
   }else if(origin+at<audio.currentTime){
+    // Hold the clock until the resumed audio starts.
+    offset=position()
     origin=audio.currentTime+.01-at
   }
   // Avoid fractional-sample interpolation when seconds round-trip just off a frame.
