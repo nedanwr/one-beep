@@ -26,7 +26,16 @@ if (!existsSync('public/fastlove/generated/data.json')) {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9.5"/><path d="M12 10v7M12 6.5v2"/></svg>
     </button>
   </header>
-  <div id="visual"><canvas role="img"></canvas></div>
+  <div id="visual">
+    <canvas role="img"></canvas>
+    <svg id="seek" aria-hidden="true" viewBox="0 0 1 1" preserveAspectRatio="none">
+      <path fill-rule="evenodd" d="M1 0A1 1 0 1 0-1 0A1 1 0 1 0 1 0Z M.17 0A.17 .17 0 1 0-.17 0A.17 .17 0 1 0 .17 0Z"/>
+    </svg>
+    <div id="mutes" hidden>
+      <button aria-pressed="false" aria-label="Mute left"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+      <button aria-pressed="false" aria-label="Mute right"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+    </div>
+  </div>
   <section aria-live="polite">
     <div><h2 id="headline">One beep</h2><p id="caption">Loading the reconstructed audio…</p></div>
     <dl id="stats"></dl>
@@ -38,14 +47,14 @@ if (!existsSync('public/fastlove/generated/data.json')) {
       <button id="next" aria-label="Next step" title="Next step (→)"><svg viewBox="0 0 24 24"><path d="M18 4h3v16h-3zM4 4v16l13-8z"/></svg></button>
     </div>
     <nav aria-label="Chapters"></nav>
-    <button id="mute" aria-pressed="false" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path id="sound" fill="none" stroke="currentColor" stroke-width="2" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+    <button id="mute" aria-pressed="false" aria-label="Mute"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
   </footer>
 </main>
 <dialog aria-labelledby="about">
   <form method="dialog"><button aria-label="Close">×</button></form>
   <h2 id="about">From beep to song</h2>
   <p id="detail"></p><p id="format"></p><p id="comparison"></p>
-  <p>Use the left and right arrows to step through the sounds. Press Space to play or pause. Click or drag left to right across the final disc to seek through the song.</p>
+  <p>Use the left and right arrows to step through the sounds. Press Space to play or pause. Drag the final disc round, or click a spot on it, to seek through the song. Shift with the left and right arrows moves five seconds.</p>
 </dialog>
 <script>import '../scripts/fastlove.js';</script>
 </body>

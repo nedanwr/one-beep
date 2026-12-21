@@ -25,7 +25,15 @@ svg{width:24px;display:block}
 #source svg{width:20px}
 #visual{position:relative;flex:1;min-height:310px;margin:2.8svh 0 3svh}
 canvas{position:absolute;inset:0;width:100%;height:100%;font-variant-numeric:tabular-nums}
-canvas.seek{cursor:ew-resize;touch-action:pan-y}
+#mutes button{position:absolute;left:calc(-1 * var(--space));width:calc(var(--space) + 2.7em);height:44px;--gap:.4em;--space:min(4.8vw,1.6em)}
+#mutes svg{position:absolute;left:0;top:var(--center);transform:translateY(-50%);width:calc(var(--space) - var(--gap));fill:currentColor}
+#mutes [aria-pressed=true]{color:var(--pink)}
+#mutes button:focus-visible{outline:none}
+#mutes button:focus-visible::after{content:'';position:absolute;inset-inline:0;top:var(--center);height:1.55em;transform:translateY(-50%);outline:2px solid var(--cyan);outline-offset:-2px}
+#seek{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;touch-action:none}
+#seek.active{display:block}
+#seek path{fill:transparent;pointer-events:fill;cursor:grab}
+#seek .held{cursor:grabbing}
 section{gap:2vw;margin-bottom:5svh;min-height:clamp(85px,7.2vw,150px)}
 h2{font-size:clamp(35px,4.15vw,90px);letter-spacing:-.064em;line-height:1.02}
 p{color:#d3e0f7;font-size:clamp(16px,1.3vw,25px);letter-spacing:-.025em;margin-top:.55em;line-height:1.3}

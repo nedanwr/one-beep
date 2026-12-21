@@ -15,7 +15,7 @@ svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke
 #skip{border:1.6px solid;border-radius:40px;padding:0 17px}
 #skip svg{width:17px}
 #skip:hover,#player button:not(#play):hover{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.left a:hover,#about:hover,#mute:hover{color:#a52a11}
+.left a:hover,#about:hover,#mute:hover,.ear:hover{color:#a52a11}
 strong{display:block;font-size:clamp(18px,1.65vw,34px);letter-spacing:-.055em;line-height:1.15}
 h1,h2{font:400 clamp(64px,min(8.7vw,13svh),180px)/1 Shrikhand,Georgia,serif;letter-spacing:-.055em}
 h1{letter-spacing:-.035em;word-spacing:.04em;margin:.06em .06em 0 0;text-shadow:0 .039em var(--orange),0 .076em var(--pink)}
@@ -28,7 +28,12 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 section{padding:0 var(--edge)}
 h2{font-size:clamp(34px,min(3.7vw,5.7svh),76px);letter-spacing:-.025em;word-spacing:.04em}
 p{font-size:clamp(17px,1.42vw,29px);letter-spacing:-.03em;line-height:1.35;margin-top:.55em}
-#player{display:flex;gap:clamp(15px,1.6vw,32px);align-items:center;margin:3.1svh 0 4svh}
+#controls{position:relative;display:flex;align-items:center;margin:3.1svh 0 4svh}
+.ear{position:absolute;gap:10px;padding-inline:2px}
+.ear[hidden]{display:none}
+.ear:first-child{right:calc(100% + 3vw)}
+.ear:last-child{left:calc(100% + 3vw)}
+#player{display:flex;gap:clamp(15px,1.6vw,32px);align-items:center}
 #player button{width:clamp(48px,3.9vw,82px);aspect-ratio:1;border-radius:50%;border:1.7px solid}
 #player svg{width:47%;height:auto;stroke-width:2}
 #player #play{aspect-ratio:auto;background:var(--ink);color:var(--paper);border:none;border-radius:80px;width:clamp(145px,11.9vw,232px);height:clamp(58px,5vw,90px);font-size:clamp(21px,1.7vw,35px);gap:.45em}
@@ -77,7 +82,10 @@ dialog button{float:right;margin:-9px -10px auto auto}
   h2{font-size:clamp(28px,7.8vw,40px)}
   section{min-height:110px}
   #copy{font-size:clamp(16px,4.3vw,19px);max-width:29em;text-wrap:balance}
-  #player{margin:1.8svh 0 3.3svh}
+  .ear{flex-direction:column;gap:6px;font-size:14px}
+  .ear:first-child{right:calc(100% + clamp(2px,50vw - 184px,24px))}
+  .ear:last-child{left:calc(100% + clamp(2px,50vw - 184px,24px))}
+  #controls{margin:1.8svh 0 3.3svh}
   #player #play{height:54px;width:130px}
   nav{gap:0;width:98%;justify-content:space-between;align-items:start;position:relative}
   nav button{font-size:clamp(12px,3.6vw,17px);flex-direction:column;gap:6px;flex:1}
@@ -87,10 +95,15 @@ dialog button{float:right;margin:-9px -10px auto auto}
   dialog h2{font-size:26px}
   dialog p{font-size:16px}
 }
+@media(max-width:365px){
+  #controls:has(.ear:not([hidden])) #player{gap:8px}
+  #controls:has(.ear:not([hidden])) #play{min-width:0;width:32vw}
+  .ear:focus-visible{outline-offset:0}
+}
 @media(max-height:720px){
   main{padding-block:16px}
   #stage{min-height:145px;margin:10px 0}
-  #player{margin:12px 0 18px}
+  #controls{margin:12px 0 18px}
   #player #play{height:50px}
   h2{font-size:30px}
   #copy{font-size:16px}

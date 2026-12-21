@@ -1,4 +1,4 @@
-import argparse, json, subprocess, wave, time
+import argparse, json, subprocess, time
 from pathlib import Path
 import numpy as np
 from scipy.fft import dct
@@ -6,13 +6,6 @@ from scipy.fft import dct
 rate, n = 48000, 2048
 h = n//2
 window = np.sin(np.pi*(np.arange(2*n)+.5)/(2*n))
-# Cloudflare Pages serves files of at most 25 MiB.
-largest = 25*2**20
-
-def encode(name, pcm):
-    with wave.open(str(target/(name+'.wav')),'wb') as out:
-        out.setparams((2,2,rate,0,'NONE',''))
-        out.writeframes(pcm.tobytes())
 
 def measure(pcm):
     padded = np.pad(pcm,((n,n+(-len(pcm))%n),(0,0)))
@@ -67,21 +60,22 @@ def rebuild():
     return source, coef, bank, rebuilt, diff
 
 def fastlove(source, coef, bank, rebuilt, diff):
-    parts = -(-rebuilt.nbytes//(largest-44))
-    for i,part in enumerate(np.array_split(rebuilt,parts)):
-        encode('full'+str(i),part)
-    # Crossfade short grains sampled evenly across the reconstructed track.
-    hop = rate//5
-    count = 44
-    span = 2*hop
-    scan = np.zeros(((count-1)*hop+span,2))
-    fade = np.sin(np.pi*np.arange(span)/span)**2
-    for i,pos in enumerate(np.linspace(0,len(rebuilt)-span,count,dtype=int)):
-        scan[i*hop:i*hop+span] += rebuilt[pos:pos+span]*fade[:,None]
-    encode('scan',quantize(scan))
-    info = dict(file=recording.name,rate=rate,n=n,frames=len(coef),samples=diff.size,
+    # The page rebuilds the audio from these levels in a Web Worker.
+    levels = target/'levels'
+    levels.mkdir(exist_ok=True)
+    chunk = 64
+    def pack(name,rows):
+        (levels/(str(name)+'.bin')).write_bytes(rows.astype('<f4').tobytes())
+    for i in range(0,len(coef),chunk):
+        pack(i//chunk,coef[i:i+chunk])
+    # Levels for short passages spread evenly across the track, which the page crossfades.
+    span = 2*(rate//5)
+    scan = np.linspace(0,len(source)-span,44,dtype=int)
+    for i,pos in enumerate(scan):
+        pack('scan'+str(i),coef[pos//n:(pos+span-1)//n+2])
+    info = dict(chunk=chunk,scan=scan.tolist(),file=recording.name,rate=rate,n=n,frames=len(coef),samples=diff.size,
                 channels=source.shape[1],bits=source.itemsize*8,errors=int(np.count_nonzero(diff)),
-                maximum=int(diff.max()),seconds=len(source)/rate,parts=parts)
+                maximum=int(diff.max()),seconds=len(source)/rate)
     del diff,rebuilt
 
     # The first title hook, starting at the vocal pickup.
@@ -89,36 +83,16 @@ def fastlove(source, coef, bank, rebuilt, diff):
     phrase = coef[start:end+1]
     order = np.argsort(-abs(phrase),axis=-1)
     info.update(start=start*n/rate, length=len(phrase), counts=[1,6,32,n])
-    for k in info['counts']:
-        partial = np.zeros_like(phrase)
-        idx = order[...,:k]
-        np.put_along_axis(partial,idx,np.take_along_axis(phrase,idx,-1),-1)
-        encode(str(k),synthesise(partial,bank))
+    top = order[:,:,:32]
+    (levels/'phrase.bin').write_bytes(np.take_along_axis(phrase,top,-1).astype('<f8').tobytes())
     (target/'phrase.bin').write_bytes(magnitudes(abs(phrase)).tobytes())
-    info['strongest'] = order[:,:,:info['counts'][-2]].tolist()
+    info['strongest'] = top.tolist()
 
     frame = round(74.325*rate/n)-start
     row = phrase[frame,0]
     bins = order[frame,0,:6]
-    info.update(slice=(start+frame)*n/rate,tones=[])
-    def tone(k,amp):
-        return bank[k]*amp
-    def save(name,y):
-        encode(name,np.repeat(quantize(y)[:,None],2,axis=1))
-    total = np.zeros(2*n)
-    for j,k in enumerate(bins):
-        amp = row[k]
-        info['tones'].append([int(k),amp])
-        component = tone(k,amp)
-        total += component
-        save('tone'+str(j),component)
-        save('sum'+str(j),total)
-    first, second = map(int,bins[:2])
-    level = info['tones'][0][1]
-    info.update(keys=[first,second],level=level)
-    a = tone(second,level/2)
-    for i,y in enumerate([tone(first,level),2*a,a,-a,a-a,np.pad(a,(0,n))-np.pad(a,(n,0))]):
-        save('beep'+str(i),y)
+    info.update(slice=(start+frame)*n/rate,tones=[[int(k),row[k]] for k in bins],
+                keys=bins[:2].tolist(),level=row[bins[0]])
     # Pool nearby time/frequency cells for a screen-sized map of the whole track.
     edges = np.unique(np.geomspace(1,n+1,580).astype(int))-1
     stride = (len(coef)+1999)//2000
@@ -147,27 +121,20 @@ def let_it_happen(source, coef, bank, rebuilt, diff):
     print(info,flush=True)
     if info['maximum']:
         raise ValueError('PCM mismatch')
+    del diff,rebuilt
 
-    clips = []
+    # The page rebuilds the audio from these levels in a Web Worker.
+    (target/'levels').mkdir(exist_ok=True)
+    chunk = 64
+    def pack(name,rows):
+        (target/'levels'/(str(name)+'.bin')).write_bytes(rows.astype('<f4').tobytes())
+    for i in range(0,len(coef),chunk):
+        pack(i//chunk,coef[i:i+chunk])
 
     # Listen to the left channel of a single window, then the stereo phrase.
     row = coef[685,0]
-    order = np.argsort(-abs(row))
-    info.update(moment=685*n/rate, pitch=(order[0]+.5)*rate/(2*n), waves=[])
-    for count in (1,2,8,n):
-        bins = order[:count]
-        tone = quantize(row[bins] @ bank[bins])
-        info['waves'].append(tone.tolist())
-        beat = np.zeros((round(.72*rate),2),dtype='<i2')
-        beat[:len(tone)] = tone[:,None]
-        clips.append(np.tile(beat,(4,1)))
-
-    def excerpt(pcm):
-        audio = pcm.copy()
-        fade = np.linspace(0,1,480)[:,None]
-        audio[:480] = quantize(audio[:480]*fade)
-        audio[-480:] = quantize(audio[-480:]*fade[::-1])
-        clips.append(audio)
+    (target/'levels'/'tone.bin').write_bytes(row.astype('<f8').tobytes())
+    info.update(chunk=chunk,moment=685*n/rate,pitch=(np.argmax(abs(row))+.5)*rate/(2*n))
 
     edges = np.unique(np.geomspace(1,n+1,48).astype(int))-1
     def terrain(levels):
@@ -178,19 +145,21 @@ def let_it_happen(source, coef, bank, rebuilt, diff):
     start = round(28.18*rate/n)
     phrase = coef[start:start+181]
     ranked = np.argsort(-abs(phrase),axis=-1)
+    # Partial sums can land arbitrarily close to a rounding boundary.
+    top = ranked[...,:64]
+    (target/'levels'/'phrase.bin').write_bytes(np.take_along_axis(phrase,top,-1).astype('<f8').tobytes()
+                                               +top.astype('<u2').tobytes())
     maps = []
     for count in (1,8,64,n):
         subset = np.zeros_like(phrase)
         idx = ranked[...,:count]
         np.put_along_axis(subset,idx,np.take_along_axis(phrase,idx,-1),-1)
-        excerpt(synthesise(subset,bank))
         maps.append(terrain(subset))
 
     # The three-beat recurrence peaks at a lag of 69,124 samples.
     loop = round(230.26*rate)
     period = 69124
     repeats = 12
-    excerpt(rebuilt[loop:loop+period*repeats])
     # Interpolate the measured bands at matching positions in the cycle.
     times = loop + np.arange(repeats*34)*period/34
     levels = terrain(coef[loop//n:(loop+period*repeats)//n+2])
@@ -200,20 +169,13 @@ def let_it_happen(source, coef, bank, rebuilt, diff):
     info.update(period=period/rate,loop=loop/rate,repeats=repeats,phrase=start*n/rate,
                 bands=len(edges)-1)
 
+    # Levels for short passages spread evenly across the track, which the page crossfades.
     hop = rate//4
-    scan = np.zeros((49*hop,2))
-    fade = np.sin(np.pi*np.arange(2*hop)/(2*hop))**2
-    for i,pos in enumerate(np.linspace(0,len(rebuilt)-2*hop,48,dtype=int)):
-        scan[i*hop:(i+2)*hop] += rebuilt[pos:pos+2*hop]*fade[:,None]
-    clips.append(quantize(scan))
-    clips.append(rebuilt)
-    info['starts'] = (np.cumsum([0]+list(map(len,clips)))/rate).tolist()
-    # Short parts keep seeking quick, far below the host's file size limit.
-    journey = np.concatenate(clips)
-    chunk = 10*rate
-    for i in range(0,len(journey),chunk):
-        encode('journey'+str(i//chunk),journey[i:i+chunk])
-    info.update(chunk=chunk/rate,parts=-(-len(journey)//chunk))
+    scan = np.linspace(0,len(source)-2*hop,48,dtype=int)
+    for i,pos in enumerate(scan):
+        pack('scan'+str(i),coef[pos//n:(pos+2*hop-1)//n+2])
+    lengths = [round(.72*rate)*4]*4 + [180*n]*4 + [period*repeats,49*hop,len(source)]
+    info.update(scan=scan.tolist(),starts=(np.cumsum([0]+lengths)/rate).tolist())
     track = np.concatenate([terrain(coef[i:i+256]) for i in range(0,len(coef),256)])
     maps.append(track)
     (target/'bands.bin').write_bytes(np.concatenate(maps).tobytes())
@@ -225,81 +187,54 @@ def crazy_train(source, levels, bank, rebuilt, diff):
     print(info,flush=True)
     if info['maximum']:
         raise ValueError('PCM mismatch')
-    # The page reads clip lengths from data.json, so it can load each clip when it plays.
-    frames = {}
-    def save(name, pcm):
-        encode(name,pcm)
-        frames[name] = len(pcm)
-    # Short parts let the page start and seek without loading the whole rebuild.
-    chunk = 10*rate
-    for i in range(0,len(rebuilt),chunk):
-        save('full'+str(i//chunk),rebuilt[i:i+chunk])
-    info['parts'] = -(-len(rebuilt)//chunk)
+    del diff,rebuilt
+
+    # The page rebuilds the audio from these levels in a Web Worker.
+    (target/'levels').mkdir(exist_ok=True)
+    chunk = 64
+    def pack(name,rows):
+        (target/'levels'/(str(name)+'.bin')).write_bytes(rows.astype('<f4').tobytes())
+    for i in range(0,len(levels),chunk):
+        pack(i//chunk,levels[i:i+chunk])
+    info['chunk'] = chunk
 
     frame = 499
     pair = levels[frame]
     keys = np.argsort(-abs(pair))[:,:6]
     amps = np.take_along_axis(pair,keys,-1)
     info.update(moment=frame*n/rate,keys=keys.tolist(),amps=amps.tolist())
-    total = np.zeros((2,2*n))
-    for j in range(keys.shape[1]):
-        tone = amps[:,j,None]*bank[keys[:,j]]
-        total += tone
-        save('tone'+str(j),quantize(tone.T))
-        save('sum'+str(j),quantize(total.T))
-
-    low,high = bank[keys[0,:2]]*amps[0,0]
-    a = high/2
-    for j,y in enumerate([low,high,a,-a,a-a,np.pad(a,(0,n))-np.pad(a,(n,0))]):
-        save('wave'+str(j),np.repeat(quantize(y)[:,None],2,axis=1))
-
-    def excerpt(name,pcm):
-        clip = pcm.copy()
-        fade = np.linspace(0,1,480)[:,None]
-        clip[:480] = quantize(clip[:480]*fade)
-        clip[-480:] = quantize(clip[-480:]*fade[::-1])
-        save(name,clip)
 
     start,end = 425,592
     riff = levels[start:end+1]
     order = np.argsort(-abs(riff))
     info.update(start=start*n/rate,length=len(riff),counts=[1,6,32,n])
-    for k in info['counts']:
-        part = np.zeros_like(riff)
-        idx = order[...,:k]
-        np.put_along_axis(part,idx,np.take_along_axis(riff,idx,-1),-1)
-        excerpt('riff'+str(k),synthesise(part,bank))
-    info['strongest'] = order[:,:,:32].tolist()
+    top = order[:,:,:32]
+    info['strongest'] = top.tolist()
+    (target/'levels'/'riff.bin').write_bytes(np.take_along_axis(riff,top,-1).astype('<f8').tobytes())
     (target/'riff.bin').write_bytes(magnitudes(abs(riff)).tobytes())
 
-    # Find the four consecutive whole seconds with the highest L-R energy.
-    seconds = rebuilt[:len(rebuilt)//rate*rate].reshape(-1,rate,2).astype(float)
-    side = seconds[:,:,0]-seconds[:,:,1]
-    power = np.mean(side**2,axis=1)
-    wide = int(np.convolve(power,np.ones(4),'valid').argmax())
-    info.update(wide=wide,sideRms=round(float(np.sqrt(power[wide:wide+4].mean()))))
-    excerpt('stereo',rebuilt[wide*rate:(wide+4)*rate])
-
+    # Levels for short passages spread evenly across the track, which the page crossfades.
     hop = rate//5
-    grains = 48
-    scan = np.zeros(((grains+1)*hop,2))
-    fade = np.sin(np.pi*np.arange(2*hop)/(2*hop))**2
-    for i,pos in enumerate(np.linspace(0,len(rebuilt)-2*hop,grains,dtype=int)):
-        scan[i*hop:(i+2)*hop] += rebuilt[pos:pos+2*hop]*fade[:,None]
-    save('scan',quantize(scan))
-    info.update(grains=grains,hop=hop/rate)
+    scan = np.linspace(0,len(source)-2*hop,48,dtype=int)
+    for i,pos in enumerate(scan):
+        pack('scan'+str(i),levels[pos//n:(pos+2*hop-1)//n+2])
+    info.update(grains=len(scan),hop=hop/rate,scan=scan.tolist())
 
     edges = np.unique(np.geomspace(1,n+1,280).astype(int))-1
     bands = np.maximum.reduceat(abs(levels),edges[:-1],axis=2)
     info['bins'] = edges[:-1].tolist()
-    info['frames'] = frames
-    (target/'bands.bin').write_bytes(magnitudes(bands).tobytes())
+    display = magnitudes(bands).tobytes()
+    limit = 1024*1024
+    info['parts'] = -(-len(display)//limit)
+    (target/'bands').mkdir(exist_ok=True)
+    for i in range(info['parts']):
+        (target/'bands'/(str(i)+'.bin')).write_bytes(display[i*limit:(i+1)*limit])
     (target/'data.json').write_text(json.dumps(info))
 
 songs = {'fastlove':fastlove,'let-it-happen':let_it_happen,'crazy-train':crazy_train}
 
 if __name__=='__main__':
-    parser = argparse.ArgumentParser(description="Rebuild a recording from one beep and write its song page's data and audio.")
+    parser = argparse.ArgumentParser(description="Rebuild a recording from one beep and write its song page's data.")
     parser.add_argument('recording',type=Path)
     parser.add_argument('slug',choices=songs,help='the song page URL, e.g. fastlove for /fastlove/')
     args = parser.parse_args()

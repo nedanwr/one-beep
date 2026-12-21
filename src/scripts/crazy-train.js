@@ -68,9 +68,6 @@ const riffText=[
 counts.forEach((k,i)=>step('riff'+k,...riffText[i],{
   'Pitches per side':fmt(k),Slices:data.length,'Beeps summed':fmt(data.length*2*k)
 }))
-chapter('Stereo')
-step('stereo','The widest split','Mute each side in turn. These four seconds have the biggest gap between channels.',
-  {Start:clock(data.wide),End:clock(data.wide+4),'L − R RMS':fmt(data.sideRms)})
 chapter('Track')
 step('scan','Across the track','Short crossfades take you from the opening cry to the last echo.',
   {'Song time':'','Slices passed':'','Beeps passed':''})
@@ -105,87 +102,121 @@ const meters=ears.map((button,ch)=>{
   }
   return {meter,values:new Float32Array(meter.fftSize)}
 })
-const sounds=new Map(), loading=new Map()
-// Clips load this many seconds before they play.
-const ahead=10
-const length=name=>data.frames[name]/rate
+const sounds=new Map()
 let riff,bands,w,h,layer,figures,current=steps[0],index=0
-let playing=false,offset=0,origin=0,frame,last=0,sources=[],bus,start,end,session=0
-function stop(){
-  session++
+let playing=false,offset=0,origin=0,frame,last=0,sources=[],bus
+const worker=new Worker(new URL('./crazy-train-worker.js',import.meta.url),{type:'module'})
+let generation=0,timer,until,stepIndex,skip,streaming,preroll
+function cancel(){
+  generation++
+  clearTimeout(timer)
   cancelAnimationFrame(frame)
-  const now=audio.currentTime
-  if(bus){
-    const level=bus.gain.value
-    bus.gain.cancelScheduledValues(now)
-    bus.gain.setValueAtTime(level,now)
-    bus.gain.linearRampToValueAtTime(0,now+.008)
-    sources.forEach(s=>s.stop(now+.009))
-    sources=[]
-    bus=null
-  }
+  origin=undefined
 }
-async function play(){
-  const run=++session
-  start=origin=audio.currentTime+.012-offset
-  end=start+offset
-  bus=audio.createGain()
-  bus.connect(split)
-  frame=requestAnimationFrame(tick)
-  let at=0,first=true
-  try{
-    // Schedule ahead so drawing a new canvas never holds up the next sound.
-    for(const step of steps.slice(index)){
-      for(const [j,name] of step.clips.entries()){
-        const next=at+(step.repeat||length(name))
-        if(at+length(name)>offset){
-          const wait=start+at-ahead-audio.currentTime
-          if(wait>0)await new Promise(done=>setTimeout(done,wait*1000))
-          if(run!==session)return
-          if(step.chapter===5)for(const key of loading.keys())if(key.startsWith('full')&&+key.slice(4)<j-1){
-            loading.delete(key)
-            sounds.delete(key)
-          }
-          const buffer=await load(name)
-          if(run!==session)return
-          // If a clip arrives late, hold the clock until it can start.
-          const due=start+Math.max(at,offset)
-          const late=audio.currentTime<due?0:audio.currentTime+.012-due
-          start+=late
-          origin+=late
-          const begin=due+late
-          if(first&&offset||late){
-            bus.gain.setValueAtTime(0,begin)
-            bus.gain.linearRampToValueAtTime(1,begin+.005)
-          }
-          first=false
-          const source=audio.createBufferSource()
-          source.buffer=buffer
-          source.connect(bus)
-          source.onended=()=>sources=sources.filter(s=>s!==source)
-          source.start(begin,Math.max(0,offset-at))
-          sources.push(source)
-          end=start+next
-        }
-        at=next
-      }
-    }
-    end=Infinity
-  }catch(error){
-    if(run!==session)return
-    offset=position()
-    stop()
-    playing=false
-    state()
-    failed(error)
+function fadeOut(now){
+  if(!bus)return
+  const level=bus.gain.value
+  bus.gain.cancelScheduledValues(now)
+  bus.gain.setValueAtTime(level,now)
+  bus.gain.linearRampToValueAtTime(0,now+.008)
+  sources.forEach(s=>s.stop(now+.009))
+  sources=[]
+  bus=null
+}
+function stop(){
+  cancel()
+  fadeOut(audio.currentTime)
+}
+function play(){
+  preroll=current.sound==='scan'?[]:null
+  stepIndex=index
+  streaming=false
+  skip=Math.round(offset*rate)
+  until=undefined
+  pull()
+}
+function pull(){
+  const step=steps[stepIndex]
+  if(!step)return
+  const delay=until/rate-audio.currentTime-1.5
+  if(delay>0){
+    timer=setTimeout(pull,delay*1000)
+    return
   }
+  if(skip>=step.frames){
+    stepIndex++
+    streaming=false
+    skip=0
+    return pull()
+  }
+  if(!step.clips){
+    worker.postMessage({id:generation,name:streaming?undefined:step.sound,skip})
+    streaming=true
+    return
+  }
+  const {period}=step
+  const buffer=step.clips[Math.floor(skip/period)]
+  const from=skip%period
+  schedule(buffer,from,period-from)
+  pull()
+}
+function bufferFor(pair){
+  const buffer=audio.createBuffer(2,pair[0].length,rate)
+  pair.forEach((row,ch)=>{
+    const out=buffer.getChannelData(ch)
+    for(let i=0;i<row.length;i++)out[i]=row[i]/32768
+  })
+  return buffer
+}
+function schedule(buffer,from,length){
+  const now=audio.currentTime
+  if(until===undefined){
+    until=Math.round(now*rate)+720
+    const begin=until/rate
+    origin=begin-offset
+    const switching=!!bus
+    fadeOut(begin)
+    bus=audio.createGain()
+    bus.connect(split)
+    if(offset||switching){
+      bus.gain.value=0
+      bus.gain.setValueAtTime(0,begin)
+      bus.gain.linearRampToValueAtTime(1,begin+(switching ? .008 : .005))
+    }
+    frame=requestAnimationFrame(tick)
+  }else if(until<now*rate){
+    const resume=Math.round(now*rate)+720
+    // Hold the clock until the resumed audio starts.
+    offset=position()
+    origin+=(resume-until)/rate
+    until=resume
+  }
+  if(from<buffer.length){
+    // Start on an exactly representable frame to avoid interpolation.
+    let start=until
+    while(start/rate*rate!==start)start--
+    if(start!==until||from){
+      const pad=until-start
+      const copy=audio.createBuffer(2,buffer.length-from+pad,rate)
+      for(let ch=0;ch<2;ch++)copy.copyToChannel(buffer.getChannelData(ch).subarray(from),ch,pad)
+      buffer=copy
+    }
+    const source=audio.createBufferSource()
+    source.buffer=buffer
+    source.connect(bus)
+    source.start(start/rate)
+    sources.push(source)
+    source.onended=()=>{sources=sources.filter(s=>s!==source)}
+  }
+  until+=length
+  skip+=length
 }
 function position(){
-  return playing?Math.min(current.duration,Math.max(offset,Math.min(audio.currentTime,end)-origin)):offset
+  return playing&&origin!==undefined?Math.min(current.duration,Math.max(offset,Math.min(audio.currentTime,until/rate)-origin)):offset
 }
 function syncStep(){
   let next=index
-  while(next<steps.length-1&&Math.min(audio.currentTime,end)>=origin+steps[next].duration){
+  while(next<steps.length-1&&Math.min(audio.currentTime,until/rate)>=origin+steps[next].duration){
     origin+=steps[next].duration
     next++
   }
@@ -234,12 +265,11 @@ function show(i){
     button.querySelector('small').textContent=c===chapter&&count>1?(j+1)+'/'+count:''
   })
   steps.forEach(({mark},k)=>mark.className=k<i?'past':k===i?'current':'')
-  $('#timeline').hidden=chapter!==5
+  $('#timeline').hidden=chapter!==4
   canvas.setAttribute('aria-label',[
     'The sine wave over time, with the sum drawn in white when two waves overlap.',
     'Left and right pitches added in order, with the combined waveform below each stack.',
     'Left and right pitches of the riff. Time runs down toward you, bass at the centre.',
-    'Each channel plots its samples against the same signal a quarter millisecond earlier.',
     'Left and right pitch levels through the recording, opening at the centre and spreading out in time.',
     'A moving spectrum for each channel. Bass is at the centre, high pitches at the edges.'
   ][chapter])
@@ -252,9 +282,10 @@ function jump(i){
   if(playing)play()
 }
 function seek(){
-  stop()
+  cancel()
   offset=Number(slider.value)
   if(offset>=seconds)playing=false
+  if(!playing)fadeOut(audio.currentTime)
   state()
   if(playing)play()
 }
@@ -263,36 +294,51 @@ async function bytes(name){
   if(!res.ok)throw Error(name+' '+res.status)
   return res.arrayBuffer()
 }
-function load(name){
-  // Read the s16 PCM after the generator's fixed 44-byte header, so positive peaks
-  // are divided by 32768 like every other sample.
-  if(!loading.has(name))loading.set(name,bytes(name+'.wav').then(b=>{
-    const samples=new Int16Array(b,44)
-    const buffer=audio.createBuffer(2,samples.length/2,rate)
-    for(let ch=0;ch<2;ch++){
-      const out=buffer.getChannelData(ch)
-      for(let i=0;i<out.length;i++)out[i]=samples[2*i+ch]/32768
+function setup(){
+  return new Promise((resolve,reject)=>{
+    worker.onerror=reject
+    worker.onmessage=({data:{clips,error}})=>{
+      if(error)return reject(Error(error))
+      for(const [name,pair] of Object.entries(clips))sounds.set(name,bufferFor(pair))
+      worker.onerror=failed
+      worker.onmessage=({data:{id,pair,error}})=>{
+        if(id!==generation)return
+        if(error)return failed(error)
+        const buffer=bufferFor(pair)
+        // A direct Track start has no preceding step to hide the crossfade work.
+        if(preroll){
+          preroll.push(buffer)
+          if(preroll.length<6&&skip+preroll.length*data.hop*rate<current.frames)
+            return worker.postMessage({id})
+          for(const part of preroll)schedule(part,0,part.length)
+          preroll=null
+        }else schedule(buffer,0,buffer.length)
+        pull()
+      }
+      resolve()
     }
-    sounds.set(name,buffer)
-    return buffer
-  }))
-  return loading.get(name)
+    worker.postMessage({config:data})
+  })
 }
 async function init(){
-  // Load only the clips the canvas draws. The rest load as playback reaches them.
-  const drawn=[...steps.filter(s=>s.chapter<2||s.chapter===3).map(s=>s.sound),...keys[0].map((_,j)=>'tone'+j)]
-  await Promise.all([...drawn.map(load),document.fonts.ready,
-    bytes('riff.bin').then(b=>riff=new Uint8Array(b)),bytes('bands.bin').then(b=>bands=new Uint8Array(b))])
+  const parts=Array.from({length:data.parts},(_,i)=>bytes('bands/'+i+'.bin'))
+  await Promise.all([setup(),document.fonts.ready,
+    bytes('riff.bin').then(b=>riff=new Uint8Array(b)),
+    Promise.all(parts).then(async chunks=>bands=new Uint8Array(await new Blob(chunks).arrayBuffer()))])
   for(const s of steps){
-    const clip=s.sound
-    if(s.chapter===5)s.clips=Array.from({length:data.parts},(_,i)=>'full'+i)
-    else if(s.chapter===3)s.clips=[clip,clip,clip]
-    else if(s.chapter===1){
-      s.clips=['tone'+s.j,clip,clip]
-      if(s.j===keys[0].length-1)s.clips.push(clip)
-    }else if(s.chapter===0)s.clips=[clip,clip,clip]
-    else s.clips=[clip]
-    s.duration=s.clips.reduce((sum,name)=>sum+(s.repeat||length(name)),0)
+    const clip=sounds.get(s.sound)
+    if(clip){
+      s.clips=[clip,clip,clip]
+      if(s.chapter===1){
+        s.clips[0]=sounds.get('tone'+s.j)
+        if(s.j===keys[0].length-1)s.clips.push(clip)
+      }
+      s.period=s.repeat?Math.round(s.repeat*rate):clip.length
+      s.frames=s.period*s.clips.length
+    }else if(s.chapter===2)s.frames=(data.length-1)*n
+    else if(s.chapter===3)s.frames=Math.round((data.grains+1)*data.hop*rate)
+    else s.frames=data.samples/2
+    s.duration=s.frames/rate
   }
   slider.max=seconds
   $('time:last-of-type').textContent=clock(seconds)
@@ -480,32 +526,6 @@ function rails(){
     }
   })
 }
-function stereo(t){
-  const buffer=sounds.get('stereo')
-  const live=t!==undefined
-  const stop=live?Math.floor(t*rate)%buffer.length:buffer.length
-  const start=live?Math.max(12,stop-2200):12
-  sides((ch,dir)=>{
-    const samples=buffer.getChannelData(ch)
-    const x=w*(.5+dir*.238),y=h*.51,rx=w*.204,ry=Math.min(h*.42,rx*1.45)
-    if(!live){
-      line(x-rx,y,x+rx,y,'#f8c2a639')
-      line(x,y-ry,x,y+ry,'#f8c2a639')
-    }
-    g.globalCompositeOperation='lighter'
-    const exposure=clamp((rx*ry/52000)**.7)
-    for(let j=start;j<stop;j+=live?12:24){
-      g.beginPath()
-      for(let i=j;i<Math.min(stop,j+12);i++){
-        g.lineTo(x+dir*rx*samples[i],y-ry*samples[i-12])
-      }
-      g.lineWidth=live?1.25:.7
-      g.globalAlpha=live?.62*(j-start)/2200:(.028+.08*exposure)
-      g.strokeStyle=live?gold:j%120===0?'#ff7936':'#fa2406'
-      g.stroke()
-    }
-  })
-}
 function track(){
   const stride=Math.ceil(slices/(w*.5))
   sides((ch,dir)=>{
@@ -558,8 +578,9 @@ function redraw(){
   if(current.chapter===0)beep()
   else if(current.chapter===1)slice()
   else if(current.chapter===2)rails()
-  else if(current.chapter===3)stereo()
-  else if(current.chapter===4)track()
+  else if(current.chapter===3)track()
+  // Free the old layer's bitmap now rather than at garbage collection.
+  if(layer)layer.width=0
   layer=document.createElement('canvas')
   layer.width=canvas.width;layer.height=canvas.height
   layer.getContext('2d').drawImage(canvas,0,0)
@@ -569,7 +590,7 @@ function draw(t){
   const {chapter,repeat,duration,mark}=current,p=clamp(t/duration)
   mark.style.setProperty('--done',p*100+'%')
   g.clearRect(0,0,w,h)
-  if(chapter!==5)g.drawImage(layer,0,0,w,h)
+  if(chapter!==4)g.drawImage(layer,0,0,w,h)
   if(chapter<2&&playing&&!reduced.matches){
     const u=t%repeat/repeat, x=w*(u*1.45-.1)
     const y=chapter===0?0:t<repeat?h*.64*(current.j+.42)/6:h*.68
@@ -580,14 +601,13 @@ function draw(t){
     g.fillStyle=grad;g.fillRect(x-w*.1,y,w*.2,height)
     g.globalCompositeOperation='source-over'
   }
-  if(chapter===3&&!reduced.matches)stereo(t)
   if(chapter===2){
     const y=h*(.07+.88*p**1.45)
     const dx=w*(.15+.85*p**1.45)*.458
     line(w/2-dx,y,w/2+dx,y,'#140600',4)
     line(w/2-dx,y,w/2+dx,y,ivory,1.5)
   }
-  if(chapter===4){
+  if(chapter===3){
     const progress=clamp((t/data.hop-1)/(data.grains-1))
     const pos=Math.floor(progress*slices)
     figures[0].textContent=clock(progress*seconds)
@@ -598,7 +618,7 @@ function draw(t){
       line(x,h*.08,x,h*.94,ivory,1.5)
     }
   }
-  if(chapter===5){
+  if(chapter===4){
     wings(t)
     $('time').textContent=clock(t)
     slider.value=t

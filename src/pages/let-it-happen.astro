@@ -36,7 +36,7 @@ if (!existsSync('public/let-it-happen/generated/data.json')) {
     </div>
     <div class="right">
       <button id="mute" aria-label="Mute" aria-pressed="false">
-        <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z" fill="currentColor"/><path id="sound" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z" fill="currentColor"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg>
       </button>
       <button id="skip" aria-label="Skip to full song"><span>Full song</span>
         <svg viewBox="0 0 24 24"><path d="M5 5v14l11-7z" fill="currentColor"/><path stroke-width="2.7" d="M19 5v14"/></svg>
@@ -56,16 +56,26 @@ if (!existsSync('public/let-it-happen/generated/data.json')) {
     <h2>One sine beep</h2>
     <p id="copy">Loading the rebuilt audio…</p>
   </section>
-  <div id="player" inert>
-    <button id="back" title="Previous step (←)" aria-label="Previous step">
-      <svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg>
+  <div id="controls">
+    <button class="ear" aria-label="Mute left" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h4l6-5v16l-6-5H2Z" fill="currentColor"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+      Left
     </button>
-    <button id="play" title="Play or pause (Space)" aria-label="Play">
-      <svg viewBox="0 0 24 24"><path d="M6 4v16l14-8z" fill="currentColor"/></svg>
-      <span>Play</span>
-    </button>
-    <button id="forward" title="Next step (→)" aria-label="Next step">
-      <svg viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></svg>
+    <div id="player" inert>
+      <button id="back" title="Previous step (←)" aria-label="Previous step">
+        <svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg>
+      </button>
+      <button id="play" title="Play or pause (Space)" aria-label="Play">
+        <svg viewBox="0 0 24 24"><path d="M6 4v16l14-8z" fill="currentColor"/></svg>
+        <span>Play</span>
+      </button>
+      <button id="forward" title="Next step (→)" aria-label="Next step">
+        <svg viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></svg>
+      </button>
+    </div>
+    <button class="ear" aria-label="Mute right" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h4l6-5v16l-6-5H2Z" fill="currentColor"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+      Right
     </button>
   </div>
   <nav aria-label="Chapters" inert></nav>
